@@ -1,11 +1,120 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { describeDatedSchedule, getOnPriceIntervalCoverage, getOnPriceIntervals, getScheduleComparisonKey, getScheduleView, groupScheduleMarkers, roundTimerEndForDisplay } from "../../utils/shellyScheduleView";
 import {
   buildShellyScheduleJobs,
   makeShellyScheduleOneShot,
 } from "./shellySchedule";
 
 const fixedNow = Date.parse("2026-11-29T00:00:00.000Z");
+
+test("describes a disabled dated schedule without guessing complex rules", () => {
+  assert.equal(describeDatedSchedule("0 0 22 29 11 *"), "29.11. klo 22:00");
+  assert.equal(describeDatedSchedule("5 3 9 1 1 *"), "1.1. klo 09:03:05");
+  assert.equal(describeDatedSchedule("0 0 22 * * MON-FRI"), null);
+  assert.equal(describeDatedSchedule("0 99 22 29 11 *"), null);
+});
+
+test("rounds timer end to the nearest second for display", () => {
+  assert.equal(roundTimerEndForDisplay(1795993199930), 1795993200000);
+  assert.equal(roundTimerEndForDisplay(1795993185123), 1795993185000);
+  assert.equal(roundTimerEndForDisplay(1795993185999), 1795993186000);
+});
+
+test("schedule comparison ignores device and job IDs but preserves schedule semantics", () => {
+  const job = { id: 1, enable: true, timespec: "0 0 22 * * SUN", calls: [
+    { method: "Switch.Set", params: { id: 0, on: true, toggle_after: 13500 } },
+    { method: "Schedule.Update", params: { id: 1, enable: false } },
+  ] };
+  const equivalent = { ...job, id: 9, timespec: "0 0 22 * * sun", calls: [
+    { method: "switch.set", params: { toggle_after: 13500, on: true, id: 2 } },
+    { method: "schedule.update", params: { enable: false, id: 9 } },
+  ] };
+  const key = getScheduleComparisonKey([job], 0);
+  assert.ok(key);
+  assert.equal(key, getScheduleComparisonKey([equivalent], 2));
+  assert.notEqual(key, getScheduleComparisonKey([{ ...equivalent, timespec: "0 0 22 * * MON" }], 2));
+  assert.notEqual(key, getScheduleComparisonKey([{ ...equivalent, calls: [{ method: "switch.set", params: { id: 2, on: true, toggle_after: 3600 } }] }], 2));
+  assert.equal(
+    getScheduleComparisonKey([{ ...job, enable: false }], 0),
+    getScheduleComparisonKey([{ ...equivalent, enable: false }], 2),
+  );
+  assert.notEqual(key, getScheduleComparisonKey([{ ...job, enable: false }], 0));
+  assert.equal(
+    getScheduleComparisonKey([job, { ...job, id: 2, enable: false, calls: [{ method: "Switch.Set", params: { id: 0, on: false } }] }], 0),
+    getScheduleComparisonKey([equivalent, { id: 10, enable: false, timespec: job.timespec, calls: [{ method: "switch.set", params: { id: 2, on: false } }] }], 2),
+  );
+  assert.equal(getScheduleComparisonKey([{ ...job, calls: [{ method: "Script.Start", params: { id: 0 } }] }], 0), null);
+  assert.equal(getScheduleComparisonKey([], 0), null);
+});
+
+test("highlights all intervals with predicted on time and stops at the off boundary", () => {
+  const intervals = Array.from({ length: 5 }, (_, index) => ({ start: index * 15, end: (index + 1) * 15 }));
+  const events = [
+    { jobId: 1, time: 15, switchOn: true, automatic: false },
+    { jobId: 2, time: 60, switchOn: false, automatic: false },
+  ];
+  assert.deepEqual(getOnPriceIntervals(intervals, false, 0, events, null), [false, true, true, true, false]);
+  assert.deepEqual(getOnPriceIntervals(intervals, true, 0, [], 30), [true, true, false, false, false]);
+  assert.deepEqual(getOnPriceIntervals(intervals, false, 0, [{ jobId: 1, time: 5, switchOn: true, automatic: false }, { jobId: 2, time: 20, switchOn: false, automatic: false }], null), [true, true, false, false, false]);
+});
+
+test("distinguishes a partial timer-ending interval from a full on interval", () => {
+  const intervals = [
+    { start: 0, end: 15 },
+    { start: 15, end: 30 },
+    { start: 30, end: 45 },
+  ];
+  assert.deepEqual(getOnPriceIntervalCoverage(intervals, true, 0, [], 29), ["on", "partial", "off"]);
+  assert.deepEqual(getOnPriceIntervalCoverage(intervals, true, 0, [], 15), ["on", "off", "off"]);
+  assert.deepEqual(getOnPriceIntervalCoverage(intervals, false, 0, [{ jobId: 1, time: 20, switchOn: true, automatic: false }], null), ["off", "partial", "on"]);
+});
+
+test("groups same-direction schedule markers without losing device timer details", () => {
+  assert.deepEqual(groupScheduleMarkers([
+    { switchOn: false, label: "Device A: 00:45" },
+    { switchOn: false, label: "Device B: 00:59" },
+    { switchOn: true, label: "Scheduled: 00:50" },
+  ]), [
+    { switchOn: false, labels: ["Device A: 00:45", "Device B: 00:59"] },
+    { switchOn: true, labels: ["Scheduled: 00:50"] },
+  ]);
+});
+
+test("a later scheduled action supersedes a pending automatic timer", () => {
+  const intervals = Array.from({ length: 4 }, (_, index) => ({ start: index * 15, end: (index + 1) * 15 }));
+  const events = [
+    { jobId: 1, time: 10, switchOn: true, automatic: false },
+    { jobId: 1, time: 40, switchOn: false, automatic: true, timerStartedAt: 10 },
+    { jobId: 2, time: 30, switchOn: true, automatic: false },
+  ];
+  assert.deepEqual(getOnPriceIntervals(intervals, false, 0, events, null), [true, true, true, true]);
+});
+
+test("schedule view shows timed reversals, separate switches and unsupported jobs", () => {
+  const jobs = [
+    { id: 1, enable: true, timespec: "0 0 22 * * SUN", calls: [{ method: "Switch.Set", params: { id: 0, on: true, toggle_after: 13500 } }] },
+    { id: 2, enable: true, timespec: "0 0 8 * * MON", calls: [{ method: "switch.set", params: { id: 0, on: false } }] },
+    { id: 3, enable: false, timespec: "0 0 8 * * *", calls: [{ method: "Switch.Set", params: { id: 0, on: true } }] },
+    { id: 4, enable: true, timespec: "not a cron", calls: [{ method: "Switch.Set", params: { id: 0, on: true } }] },
+  ];
+  const view = getScheduleView(jobs, 0, new Date("2026-11-29T00:00:00Z"), new Date("2026-11-30T23:59:59Z"));
+  assert.deepEqual(view.events.map((event) => [new Date(event.time).toISOString(), event.switchOn, event.automatic]), [
+    ["2026-11-29T20:00:00.000Z", true, false],
+    ["2026-11-29T23:45:00.000Z", false, true],
+    ["2026-11-30T06:00:00.000Z", false, false],
+  ]);
+  assert.deepEqual(view.disabledJobs.map((job) => job.id), [3]);
+  assert.deepEqual(view.unsupportedJobs.map((job) => job.id), [4]);
+});
+
+test("schedule view does not project self-disabling schedules more than once", () => {
+  const view = getScheduleView([{ id: 5, enable: true, timespec: "0 0 8 * * *", calls: [
+    { method: "Switch.Set", params: { id: 0, on: true } },
+    { method: "Schedule.Update", params: { id: 5, enable: false } },
+  ] }], 0, new Date("2026-11-29T00:00:00Z"), new Date("2026-12-03T00:00:00Z"));
+  assert.equal(view.events.length, 1);
+});
 
 const quarterHourSlots = (start: string, count: number) =>
   Array.from({ length: count }, (_, index) =>

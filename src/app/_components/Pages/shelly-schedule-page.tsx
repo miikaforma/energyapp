@@ -35,7 +35,9 @@ import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
+import CurrentSchedules from "@energyapp/app/_components/Shelly/current-schedules";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -103,8 +105,11 @@ const makePriceRows = (
 
 export default function ShellySchedulePage() {
   const router = useRouter();
+  const { data: session, status: sessionStatus } = useSession();
+  const userId = session?.user?.id;
   const [intervalMode, setIntervalMode] = useState<"15m" | "1h">("15m");
-  const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
+  const [storedDeviceIds, setStoredDeviceIds] = useState<string[]>([]);
+  const [selectionOwner, setSelectionOwner] = useState<string | null>(null);
   const [selectedSlots, setSelectedSlots] = useState<string[]>([]);
   const [turnOffImmediately, setTurnOffImmediately] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -132,6 +137,11 @@ export default function ShellySchedulePage() {
     : startTime;
   const hasPriceHorizon = endTime.isAfter(startTime);
   const deviceQuery = api.shelly.getScheduleDevices.useQuery();
+  const selectedDeviceIds = selectionOwner === userId && deviceQuery.data
+    ? storedDeviceIds.filter((deviceId) =>
+        deviceQuery.data.some((device) => device.accessId === deviceId),
+      )
+    : [];
   const groupQuery = api.shelly.getGroups.useQuery();
   const priceQuery = api.spotPrice.get.useQuery(
     {
@@ -143,13 +153,14 @@ export default function ShellySchedulePage() {
   );
   const previewMutation = api.shelly.previewScheduleReplacement.useMutation();
   const applyMutation = api.shelly.applyScheduleReplacement.useMutation();
+  const utils = api.useUtils();
 
-  const priceSlots = useMemo(
+  const schedulePriceSlots = useMemo(
     () =>
       (priceQuery.data?.prices ?? []).flatMap((price) => {
         if (!price.time) return [];
         const time = dayjs(price.time);
-        if (time.valueOf() <= now) return [];
+        if (time.valueOf() + 15 * 60 * 1000 <= now) return [];
         return [
           {
             key: time.toISOString(),
@@ -160,6 +171,7 @@ export default function ShellySchedulePage() {
       }),
     [priceQuery.data, now],
   );
+  const priceSlots = schedulePriceSlots.filter((slot) => slot.time.valueOf() > now);
   const priceRows = useMemo(
     () => makePriceRows(priceSlots, intervalMode, today),
     [priceSlots, intervalMode, today],
@@ -174,11 +186,39 @@ export default function ShellySchedulePage() {
   };
   const preview = previewMutation.data;
 
+  useEffect(() => {
+    if (!userId || !deviceQuery.isSuccess || selectionOwner === userId) return;
+
+    let restoredIds: string[] = [];
+    try {
+      const saved = localStorage.getItem(`shelly-schedule-devices:${userId}`);
+      const parsed: unknown = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed)) {
+        const availableIds = new Set(deviceQuery.data.map((device) => device.accessId));
+        restoredIds = [...new Set(parsed.filter(
+          (deviceId): deviceId is string =>
+            typeof deviceId === "string" && availableIds.has(deviceId),
+        ))];
+      }
+    } catch {
+      restoredIds = [];
+    }
+    setStoredDeviceIds(restoredIds);
+    setSelectionOwner(userId);
+  }, [userId, deviceQuery.data, deviceQuery.isSuccess, selectionOwner]);
+
   const updateDevices = (deviceIds: string[]) => {
-    setSelectedDeviceIds(deviceIds);
+    setStoredDeviceIds(deviceIds);
     setPageError(null);
     setApplyResult(null);
     previewMutation.reset();
+    if (userId) {
+      try {
+        localStorage.setItem(`shelly-schedule-devices:${userId}`, JSON.stringify(deviceIds));
+      } catch {
+        return;
+      }
+    }
   };
 
   const updateSlots = (slotKeys: string[]) => {
@@ -276,6 +316,7 @@ export default function ShellySchedulePage() {
       });
       setApplyResult(result);
       if (result.success) {
+        void utils.shelly.getCurrentSchedules.invalidate();
         toast.success("Aikataulut korvattiin valituilla Shelly-laitteilla.");
       } else {
         reportError(
@@ -323,7 +364,7 @@ export default function ShellySchedulePage() {
         <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 700 }}>
           1. Valitse laitteet
         </Typography>
-        {groupQuery.isLoading || deviceQuery.isLoading ? (
+        {sessionStatus === "loading" || groupQuery.isLoading || deviceQuery.isLoading || (Boolean(userId) && selectionOwner !== userId && deviceQuery.isSuccess) ? (
           <Typography color="text.secondary">
             Ladataan Shelly-laitteita...
           </Typography>
@@ -392,6 +433,8 @@ export default function ShellySchedulePage() {
           </>
         )}
       </Box>
+
+      <CurrentSchedules deviceIds={selectedDeviceIds} prices={schedulePriceSlots} now={now} />
 
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
         Tulevat spot-hinnat{" "}

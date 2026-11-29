@@ -437,8 +437,15 @@ const getShellySwitchId = async (ipAddress: string) => {
       return [];
     }
     const output = (value as { output?: unknown }).output;
+    const timerStartedAt = (value as { timer_started_at?: unknown }).timer_started_at;
+    const timerDuration = (value as { timer_duration?: unknown }).timer_duration;
+    const timerEnd =
+      typeof timerStartedAt === "number" && Number.isFinite(timerStartedAt) &&
+      typeof timerDuration === "number" && Number.isFinite(timerDuration) && timerDuration > 0
+        ? (timerStartedAt + timerDuration) * 1000
+        : null;
     return typeof output === "boolean"
-      ? [{ id: Number(match[1]), output }]
+      ? [{ id: Number(match[1]), output, timerEnd }]
       : [];
   });
 
@@ -687,6 +694,42 @@ export const shellyRouter = createTRPCRouter({
       ),
     }));
   }),
+  getCurrentSchedules: protectedProcedure
+    .input(z.object({ deviceIds: z.array(z.string()).min(1).max(20) }))
+    .query(async ({ input, ctx }) => {
+      const devices = await getAuthorizedShellyDevices(ctx, input.deviceIds);
+      return Promise.all(
+        devices.map(async (device) => {
+          const deviceName = device.serviceAccess.accessName ?? device.accessId;
+          try {
+            const ipAddress = getPrivateShellyIpAddress(device.serviceAccess.customData);
+            const [jobs, switchComponent] = await Promise.all([
+              listShellySchedules(ipAddress),
+              getShellySwitchId(ipAddress),
+            ]);
+            return {
+              deviceId: device.accessId,
+              deviceName,
+              jobs,
+              switchId: switchComponent.id,
+              switchOn: switchComponent.output,
+              timerEnd: switchComponent.timerEnd,
+              error: null,
+            };
+          } catch (error) {
+            return {
+              deviceId: device.accessId,
+              deviceName,
+              jobs: [],
+              switchId: null,
+              switchOn: null,
+              timerEnd: null,
+              error: error instanceof Error ? error.message : "Shelly-aikatauluja ei voitu hakea.",
+            };
+          }
+        }),
+      );
+    }),
   previewScheduleReplacement: protectedProcedure
     .input(scheduleInputSchema)
     .mutation(async ({ input, ctx }) => {

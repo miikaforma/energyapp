@@ -348,6 +348,7 @@ model shelly_historical_data {
 
   @@unique([time, device_id])
   @@index([time(sort: Desc)])
+  @@index([device_id, time(sort: Desc)], map: "shelly_historical_data_device_time_idx")
 }
 
 model meteringPoint {

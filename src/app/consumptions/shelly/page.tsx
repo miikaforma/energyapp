@@ -8,6 +8,7 @@ import useGetShellyDevicesWithInfo from "@energyapp/app/_hooks/queries/shelly/us
 import useGetShellyGroups from "@energyapp/app/_hooks/queries/shelly/useGetShellyGroups";
 import { useRouter } from "next/navigation";
 import AddIcon from '@mui/icons-material/Add';
+import ScheduleIcon from '@mui/icons-material/Schedule';
 
 type DeviceGroup = Awaited<
   ReturnType<typeof api.shelly.getGroups.query>
@@ -52,18 +53,36 @@ export default function Shelly() {
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: "1fr auto 1fr",
+          gridTemplateColumns: { xs: "1fr", sm: "1fr auto 1fr" },
           alignItems: "center",
           width: "100%",
+          gap: 1,
         }}
       >
-        <Box />
-
-        <Typography textAlign="center" variant="h6" gutterBottom>
+        <Typography
+          textAlign="center"
+          variant="h6"
+          gutterBottom
+          sx={{ gridColumn: { xs: "1", sm: "2" }, gridRow: { xs: "1", sm: "1" } }}
+        >
           Ryhmät
         </Typography>
 
-        <Box display="flex" justifyContent="flex-end">
+        <Box
+          display="flex"
+          justifyContent={{ xs: "space-between", sm: "flex-end" }}
+          gap={1}
+          flexWrap="wrap"
+          sx={{ gridColumn: { xs: "1", sm: "3" }, gridRow: { xs: "2", sm: "1" } }}
+        >
+          <Button
+            variant="contained"
+            onClick={() => router.push(`/consumptions/shelly/schedule`)}
+            sx={{ whiteSpace: 'nowrap' }}
+            startIcon={<ScheduleIcon />}
+          >
+            Spot-ajastus
+          </Button>
           <Button
             variant="outlined"
             color="primary"

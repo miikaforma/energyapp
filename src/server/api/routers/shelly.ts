@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isIP } from "node:net";
 
 import {
   createTRPCRouter,
@@ -22,6 +23,11 @@ import {
 import { env } from "@energyapp/env";
 import axios from "axios";
 import { parseCustomData } from "@energyapp/utils/dbHelpers";
+import {
+  buildShellyScheduleJobs,
+  makeShellyScheduleOneShot,
+  type ShellyScheduleJob,
+} from "@energyapp/server/integration/shellySchedule";
 
 export type DatePickerRange = {
   min?: Dayjs;
@@ -269,6 +275,363 @@ type NotificationPreferenceRow = {
   timezone_id: string | null;
 };
 
+type ShellyScheduleSnapshot = {
+  deviceId: string;
+  deviceName: string;
+  deviceModel: string | null;
+  firmwareVersion: string | null;
+  ipAddress: string;
+  switchId: number;
+  switchWasOn: boolean;
+  jobs: ShellyScheduleJob[];
+};
+
+const scheduleInputSchema = z.object({
+  deviceIds: z.array(z.string()).min(1).max(20),
+  selectedSlots: z.array(z.string().datetime()).min(1).max(672),
+  turnOffImmediately: z.boolean().optional(),
+});
+
+const isPrivateIPv4Address = (value: unknown): value is string => {
+  if (typeof value !== "string" || isIP(value) !== 4) return false;
+  const [first, second] = value.split(".").map(Number);
+  return (
+    first === 10 ||
+    (first === 172 && second !== undefined && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168)
+  );
+};
+
+const getPrivateShellyIpAddress = (customData: unknown) => {
+  const ipAddress = parseCustomData(customData).ipAddress;
+  if (typeof ipAddress !== "string" || isIP(ipAddress) !== 4) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "A valid IPv4 address is not configured for this Shelly device.",
+    });
+  }
+
+  if (!isPrivateIPv4Address(ipAddress)) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "Shelly RPC is only allowed for private IPv4 addresses.",
+    });
+  }
+
+  return ipAddress;
+};
+
+const getShellyRpcErrorDetail = (value: unknown) => {
+  if (typeof value === "string") return value.slice(0, 180);
+  if (!value || typeof value !== "object") return "";
+
+  const record = value as Record<string, unknown>;
+  for (const key of ["message", "error", "code"]) {
+    const detail = record[key];
+    if (typeof detail === "string") return detail.slice(0, 180);
+    if (detail && typeof detail === "object") {
+      const nested = detail as Record<string, unknown>;
+      if (typeof nested.message === "string") return nested.message.slice(0, 180);
+      if (typeof nested.code === "string") return nested.code.slice(0, 180);
+    }
+  }
+
+  return "";
+};
+
+const shellyRpc = async <T>(
+  ipAddress: string,
+  method: string,
+  params?: Record<string, unknown>,
+): Promise<T> => {
+  try {
+    const url = `http://${ipAddress}/rpc/${method}`;
+    const requestParams = params
+      ? Object.fromEntries(
+        Object.entries(params).map(([key, value]) => [
+          key,
+          typeof value === "object" ? JSON.stringify(value) : value,
+        ]),
+      )
+      : undefined;
+
+    const response = await axios.get<T>(
+      url,
+      {
+        params: requestParams,
+        paramsSerializer: {
+          encode: encodeURIComponent,
+        },
+        timeout: 5000,
+        maxRedirects: 0,
+        proxy: false,
+      },
+    );
+
+    if (response.data && typeof response.data === "object" && "error" in response.data) {
+      const detail = getShellyRpcErrorDetail(response.data);
+      throw new Error(`${method} rejected the request${detail ? `: ${detail}` : "."}`);
+    }
+
+    return response.data;
+  } catch (error) {
+    let message: string;
+    if (axios.isAxiosError(error)) {
+      if (error.response) {
+        const detail = getShellyRpcErrorDetail(error.response.data);
+        message = `${method} returned HTTP ${error.response.status}${detail ? `: ${detail}` : "."}`;
+      } else if (error.code === "ECONNABORTED") {
+        message = `${method} timed out while contacting the Shelly.`;
+      } else if (error.code === "ECONNREFUSED") {
+        message = `${method} connection was refused by the Shelly.`;
+      } else if (error.code === "EHOSTUNREACH" || error.code === "ENETUNREACH") {
+        message = `${method} could not reach the Shelly on the network.`;
+      } else {
+        message = `${method} request failed${error.code ? ` (${error.code})` : "."}`;
+      }
+    } else {
+      message = error instanceof Error ? error.message : `${method} request failed.`;
+    }
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message });
+  }
+};
+
+const listShellySchedules = async (ipAddress: string) => {
+  const response = await shellyRpc<unknown>(ipAddress, "Schedule.List");
+  const parsed = z
+    .object({
+      jobs: z.array(
+        z.object({
+          id: z.number(),
+          enable: z.boolean(),
+          timespec: z.string(),
+          calls: z.array(
+            z.object({
+              method: z.string(),
+              params: z.record(z.string(), z.unknown()),
+            }),
+          ),
+        }),
+      ),
+    })
+    .safeParse(response);
+
+  if (!parsed.success) {
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Shelly returned an unexpected schedule list.",
+    });
+  }
+
+  return parsed.data.jobs.sort((left, right) => left.id - right.id);
+};
+
+const getShellySwitchId = async (ipAddress: string) => {
+  const status = await shellyRpc<Record<string, unknown>>(
+    ipAddress,
+    "Shelly.GetStatus",
+  );
+  const switches = Object.entries(status).flatMap(([key, value]) => {
+    const match = /^switch:(\d+)$/.exec(key);
+    if (!match || !value || typeof value !== "object" || !("output" in value)) {
+      return [];
+    }
+    const output = (value as { output?: unknown }).output;
+    return typeof output === "boolean"
+      ? [{ id: Number(match[1]), output }]
+      : [];
+  });
+
+  if (switches.length !== 1) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "Each selected Shelly must expose exactly one switch component with a readable state.",
+    });
+  }
+
+  return switches[0]!;
+};
+
+const getShellyDeviceInfo = async (ipAddress: string) => {
+  const response = await shellyRpc<unknown>(ipAddress, "Shelly.GetDeviceInfo");
+  const parsed = z
+    .object({
+      model: z.string().optional(),
+      ver: z.string().optional(),
+      fw_id: z.string().optional(),
+    })
+    .passthrough()
+    .safeParse(response);
+
+  return parsed.success
+    ? {
+      model: parsed.data.model ?? null,
+      firmwareVersion: parsed.data.ver ?? parsed.data.fw_id ?? null,
+    }
+    : { model: null, firmwareVersion: null };
+};
+
+const getAuthorizedShellyDevices = async (
+  ctx: IContext,
+  deviceIds: string[],
+) => {
+  const devices = await getDevices(ctx);
+  const byId = new Map(devices.map((device) => [device.accessId, device]));
+  const selectedDevices = [...new Set(deviceIds)].map((deviceId) => {
+    const device = byId.get(deviceId);
+    if (!device) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "You don't have access to one or more selected Shelly devices.",
+      });
+    }
+    return device;
+  });
+
+  if (selectedDevices.length !== deviceIds.length) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Duplicate Shelly devices are not allowed.",
+    });
+  }
+
+  return selectedDevices;
+};
+
+const getShellyScheduleSnapshot = async (
+  device: Awaited<ReturnType<typeof getDevices>>[number],
+): Promise<ShellyScheduleSnapshot> => {
+  const ipAddress = getPrivateShellyIpAddress(device.serviceAccess.customData);
+  const [jobs, switchComponent, deviceInfo] = await Promise.all([
+    listShellySchedules(ipAddress),
+    getShellySwitchId(ipAddress),
+    getShellyDeviceInfo(ipAddress),
+  ]);
+
+  return {
+    deviceId: device.accessId,
+    deviceName: device.serviceAccess.accessName ?? device.accessId,
+    deviceModel: deviceInfo.model,
+    firmwareVersion: deviceInfo.firmwareVersion,
+    ipAddress,
+    switchId: switchComponent.id,
+    switchWasOn: switchComponent.output,
+    jobs,
+  };
+};
+
+const updateShellySchedule = async (
+  ipAddress: string,
+  job: ShellyScheduleJob,
+) => {
+  await shellyRpc(ipAddress, "Schedule.Update", {
+    id: job.id,
+    enable: job.enable,
+    timespec: job.timespec,
+    calls: job.calls,
+  });
+};
+
+const createShellySchedule = async (
+  ipAddress: string,
+  job: ShellyScheduleJob,
+) => {
+  const response = await shellyRpc<unknown>(ipAddress, "Schedule.Create", {
+    enable: false,
+    timespec: job.timespec,
+    calls: job.calls,
+  });
+  const parsed = z
+    .object({ id: z.number().int().nonnegative() })
+    .safeParse(response);
+  if (!parsed.success) {
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Schedule.Create returned no schedule ID.",
+    });
+  }
+  return parsed.data.id;
+};
+
+const getScheduleSignature = (job: ShellyScheduleJob) =>
+  `${job.enable}:${job.timespec}:${JSON.stringify(job.calls)}`;
+
+const verifyShellySchedules = async (
+  ipAddress: string,
+  expectedJobs: ShellyScheduleJob[],
+) => {
+  const actualJobs = await listShellySchedules(ipAddress);
+  const expected = expectedJobs.map(getScheduleSignature).sort();
+  const actual = actualJobs.map(getScheduleSignature).sort();
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error("Shelly schedule verification failed.");
+  }
+};
+
+const replaceShellySchedules = async (
+  snapshot: ShellyScheduleSnapshot,
+  plannedJobs: ShellyScheduleJob[],
+  turnOffImmediately: boolean,
+) => {
+  await shellyRpc(snapshot.ipAddress, "Schedule.DeleteAll");
+  if (turnOffImmediately) {
+    await shellyRpc(snapshot.ipAddress, "Switch.Set", {
+      id: snapshot.switchId,
+      on: false,
+    });
+  }
+
+  const createdJobs: ShellyScheduleJob[] = [];
+  for (const plannedJob of plannedJobs) {
+    const id = await createShellySchedule(snapshot.ipAddress, plannedJob);
+    const oneShotJob = makeShellyScheduleOneShot(plannedJob, id);
+    await updateShellySchedule(snapshot.ipAddress, oneShotJob);
+    createdJobs.push(oneShotJob);
+  }
+
+  await verifyShellySchedules(snapshot.ipAddress, createdJobs);
+};
+
+const restoreShellySchedules = async (snapshot: ShellyScheduleSnapshot) => {
+  await shellyRpc(snapshot.ipAddress, "Schedule.DeleteAll");
+  const restoredIds = new Map<number, number>();
+  for (const job of snapshot.jobs) {
+    restoredIds.set(job.id, await createShellySchedule(snapshot.ipAddress, job));
+  }
+  const restoredJobs = snapshot.jobs.map((job) => ({
+    ...job,
+    id: restoredIds.get(job.id)!,
+    calls: job.calls.map((call) => {
+      if (
+        call.method !== "Schedule.Update" ||
+        typeof call.params.id !== "number"
+      ) {
+        return call;
+      }
+      return {
+        ...call,
+        params: {
+          ...call.params,
+          id: restoredIds.get(call.params.id) ?? call.params.id,
+        },
+      };
+    }),
+  }));
+  for (const job of restoredJobs) {
+    await updateShellySchedule(snapshot.ipAddress, job);
+  }
+  await verifyShellySchedules(snapshot.ipAddress, restoredJobs);
+  await shellyRpc(snapshot.ipAddress, "Switch.Set", {
+    id: snapshot.switchId,
+    on: snapshot.switchWasOn,
+  });
+  const restoredSwitch = await getShellySwitchId(snapshot.ipAddress);
+  if (restoredSwitch.output !== snapshot.switchWasOn) {
+    throw new Error("Shelly relay-state restoration failed.");
+  }
+};
+
 export const shellyRouter = createTRPCRouter({
   getDevices: protectedProcedure.query(async ({ ctx }) => {
     const devices = await getDevices(ctx);
@@ -288,25 +651,24 @@ export const shellyRouter = createTRPCRouter({
         ? devices.filter((device) => input.deviceIds?.includes(device.accessId))
         : devices;
 
+      if (filteredDevices.length === 0) {
+        return [];
+      }
+
       const latestData = await ctx.db.$queryRaw<shelly_historical_data[]>`
-        SELECT sd.*
+        SELECT DISTINCT ON (sd.device_id) sd.*
         FROM shelly_historical_data sd
-        JOIN (
-          SELECT device_id, MAX("time") AS max_time
-          FROM shelly_historical_data
-          GROUP BY device_id
-        ) latest
-        ON sd.device_id = latest.device_id AND sd."time" = latest.max_time
         WHERE sd.device_id IN (${Prisma.join(
-          filteredDevices.map((device) => device.accessId),
-        )})
+        filteredDevices.map((device) => device.accessId),
+      )})
+        ORDER BY sd.device_id, sd."time" DESC
       `;
 
-      // Map the latest data to the devices
+      const latestByDeviceId = new Map(
+        latestData.map((data) => [data.device_id, data]),
+      );
       const devicesWithLatestData = filteredDevices.map((device) => {
-        const latest = latestData.find(
-          (data) => data.device_id === device.accessId,
-        );
+        const latest = latestByDeviceId.get(device.accessId);
         return {
           ...device,
           latestData: latest ? latest : null,
@@ -314,6 +676,123 @@ export const shellyRouter = createTRPCRouter({
       });
 
       return devicesWithLatestData;
+    }),
+  getScheduleDevices: protectedProcedure.query(async ({ ctx }) => {
+    const devices = await getDevices(ctx);
+    return devices.map((device) => ({
+      accessId: device.accessId,
+      accessName: device.serviceAccess.accessName ?? device.accessId,
+      hasIpAddress: isPrivateIPv4Address(
+        parseCustomData(device.serviceAccess.customData).ipAddress,
+      ),
+    }));
+  }),
+  previewScheduleReplacement: protectedProcedure
+    .input(scheduleInputSchema)
+    .mutation(async ({ input, ctx }) => {
+      const devices = await getAuthorizedShellyDevices(ctx, input.deviceIds);
+      const snapshots = await Promise.all(
+        devices.map((device) => getShellyScheduleSnapshot(device)),
+      );
+
+      const previews = snapshots.map((snapshot) => {
+        const plan = buildShellyScheduleJobs(
+          input.selectedSlots,
+          snapshot.switchId,
+        );
+        if (plan.jobs.length > 20) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: `${snapshot.deviceName} would exceed Shelly's 20-schedule limit. Select fewer separate time blocks.`,
+          });
+        }
+
+        return {
+          deviceId: snapshot.deviceId,
+          deviceName: snapshot.deviceName,
+          existingScheduleCount: snapshot.jobs.length,
+          replacementScheduleCount: plan.jobs.length,
+          canApply: plan.jobs.length <= 20,
+          events: plan.events.map(({ time, switchOn }) => ({ time, switchOn })),
+        };
+      });
+
+      return { devices: previews };
+    }),
+  applyScheduleReplacement: protectedProcedure
+    .input(scheduleInputSchema)
+    .mutation(async ({ input, ctx }) => {
+      const devices = await getAuthorizedShellyDevices(ctx, input.deviceIds);
+      const snapshots = await Promise.all(
+        devices.map((device) => getShellyScheduleSnapshot(device)),
+      );
+      const plansByDevice = new Map(
+        snapshots.map((snapshot) => {
+          const plan = buildShellyScheduleJobs(
+            input.selectedSlots,
+            snapshot.switchId,
+          );
+          if (plan.jobs.length > 20) {
+            throw new TRPCError({
+              code: "PRECONDITION_FAILED",
+              message: `${snapshot.deviceName} would exceed Shelly's 20-schedule limit. Select fewer separate time blocks.`,
+            });
+          }
+          return [snapshot.deviceId, plan] as const;
+        }),
+      );
+      const touched: ShellyScheduleSnapshot[] = [];
+      let failedDeviceName = "Shelly";
+      try {
+        for (const snapshot of snapshots) {
+          failedDeviceName = snapshot.deviceName;
+          touched.push(snapshot);
+          const plan = plansByDevice.get(snapshot.deviceId)!;
+          await replaceShellySchedules(
+            snapshot,
+            plan.jobs,
+            input.turnOffImmediately ?? false,
+          );
+        }
+
+        return {
+          success: true,
+          devices: snapshots.map((snapshot) => ({
+            deviceId: snapshot.deviceId,
+            deviceName: snapshot.deviceName,
+            status: "applied" as const,
+          })),
+        };
+      } catch (error) {
+        const results: Array<{
+          deviceId: string;
+          deviceName: string;
+          status: "restored" | "restore-failed" | "not-changed";
+        }> = snapshots.map((snapshot) => ({
+          deviceId: snapshot.deviceId,
+          deviceName: snapshot.deviceName,
+          status: touched.includes(snapshot) ? "restore-failed" : "not-changed",
+        }));
+
+        for (const snapshot of [...touched].reverse()) {
+          const result = results.find(
+            (item) => item.deviceId === snapshot.deviceId,
+          );
+          try {
+            await restoreShellySchedules(snapshot);
+            if (result) result.status = "restored";
+          } catch {
+            if (result) result.status = "restore-failed";
+          }
+        }
+
+        return {
+          success: false,
+          message:
+            `${failedDeviceName}: ${error instanceof Error ? error.message : "Schedule replacement failed."}`,
+          devices: results,
+        };
+      }
     }),
   getGroups: protectedProcedure.query(async ({ ctx }) => {
     const groups = await ctx.db.shellyGroup.findMany({

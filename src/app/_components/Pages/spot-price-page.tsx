@@ -12,7 +12,11 @@ import {
   Table,
 } from "antd";
 const { Column } = Table;
-import { CaretRightFilled, RedoOutlined } from "@ant-design/icons";
+import {
+  CalendarOutlined,
+  CaretRightFilled,
+  RedoOutlined,
+} from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
@@ -41,7 +45,7 @@ import SpotPriceSummary from "@energyapp/app/_components/Descriptions/spotprice-
 import SpotPricesChart from "@energyapp/app/_components/Charts/spot-prices-chart";
 import { YearRangeDatePicker } from "@energyapp/app/_components/FormItems/antd-year-range-datepicker";
 import useGetSpotPriceRange from "@energyapp/app/_hooks/queries/useGetSpotPriceRange";
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 dayjs.extend(isSameOrAfter);
 dayjs.extend(isSameOrBefore);
@@ -141,10 +145,19 @@ const getSelectedDate = (date: dayjs.Dayjs) => {
 };
 
 export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
+  const router = useRouter();
   const searchParams = useSearchParams()
   const dateQuery = searchParams.get('date')
 
   const { data: session } = useSession();
+  const { data: scheduleDevices } = api.shelly.getScheduleDevices.useQuery(
+    undefined,
+    {
+      enabled:
+        Boolean(session) &&
+        (timePeriod === TimePeriod.PT15M || timePeriod === TimePeriod.PT1H),
+    },
+  );
   const [startDate, setStartDate] = useState(getDefaultStartDate(timePeriod, dateQuery ? dayjs(dateQuery) : undefined));
   const [endDate, setEndDate] = useState(getDefaultEndDate(timePeriod, dateQuery ? dayjs(dateQuery) : undefined));
   const utils = api.useUtils();
@@ -346,6 +359,16 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
                 minDate={spotPriceRange?.min}
               ></DayDatePicker>
             </Col>
+            {scheduleDevices && scheduleDevices.length > 0 && (
+              <Col flex="none">
+                <Button
+                  icon={<CalendarOutlined />}
+                  onClick={() => router.push("/consumptions/shelly/schedule")}
+                >
+                  Shelly-ajastus
+                </Button>
+              </Col>
+            )}
             {showUpdateButton() && (
               <Col flex="none">
                 {

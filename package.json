@@ -31,7 +31,7 @@
     "@prisma/client": "^7.4.1",
     "@pushforge/builder": "^2.0.1",
     "@serwist/next": "^9.5.7",
-    "@t3-oss/env-nextjs": "^0.7.1",
+    "@t3-oss/env-nextjs": "^0.13.11",
     "@tanstack/react-form-nextjs": "^1.28.5",
     "@tanstack/react-query": "^4.36.1",
     "@tanstack/react-query-devtools": "^4.36.1",

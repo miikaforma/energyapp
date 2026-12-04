@@ -91,6 +91,13 @@ export const fingridRouter = createTRPCRouter({
 
       console.info("Datahub update results PT1H", updateResultsPT1H);
 
+      if (updateResultsPT1H.includes("unauthorized")) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Datahub kirjautuminen vanhentunut",
+        });
+      }
+
       // If all PT1H updates succeed, proceed with PT15M
       if (updateResultsPT1H.every((result) => result)) {
         const updatePromisesPT15M = meteringPoints.map((meteringPoint) =>
@@ -105,6 +112,13 @@ export const fingridRouter = createTRPCRouter({
         const updateResultsPT15M = await Promise.all(updatePromisesPT15M);
 
         console.info("Datahub update results PT15M", updateResultsPT15M);
+
+        if (updateResultsPT15M.includes("unauthorized")) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Datahub kirjautuminen vanhentunut",
+          });
+        }
 
         if (updateResultsPT15M.every((result) => result)) {
           return _recalculateWithContract({

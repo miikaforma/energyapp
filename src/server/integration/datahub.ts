@@ -31,7 +31,7 @@ export const updateFromDatahub = async ({
   meteringPointEAN,
   startDate,
   endDate,
-}: UpdateParams): Promise<boolean> => {
+}: UpdateParams): Promise<boolean | "unauthorized"> => {
   console.debug({ meteringPointEAN, startDate, endDate });
 
   if (timePeriod !== TimePeriod.PT1H && timePeriod !== TimePeriod.PT15M) {
@@ -63,6 +63,9 @@ export const updateFromDatahub = async ({
     );
 
     if (!response.ok) {
+      if (response.status === 401) {
+        return "unauthorized";
+      }
       throw new Error(`HTTP error! status: ${response.status}`);
     }
 

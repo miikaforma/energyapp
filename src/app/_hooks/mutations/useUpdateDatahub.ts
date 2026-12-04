@@ -15,7 +15,9 @@ const useUpdateDatahub = () => {
         onError: (err: unknown) => {
             // narrow the type
             if (err instanceof TRPCClientError) {
-                toast.error('Virhe päivittäessä kulutuksia. Yritä myöhemmin uudelleen.');
+                toast.error(err.message === 'Datahub kirjautuminen vanhentunut'
+                    ? err.message
+                    : 'Virhe päivittäessä kulutuksia. Yritä myöhemmin uudelleen.');
             }
         },
     });

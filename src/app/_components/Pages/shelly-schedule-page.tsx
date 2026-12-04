@@ -38,6 +38,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
 import CurrentSchedules from "@energyapp/app/_components/Shelly/current-schedules";
+import { getCheapestScheduleWindow, getCheapestScheduleWithMinimumHourBlocks, getNextNightRange, hasCompleteNightPrices } from "@energyapp/utils/cheapestScheduleWindow";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -108,6 +109,7 @@ export default function ShellySchedulePage() {
   const { data: session, status: sessionStatus } = useSession();
   const userId = session?.user?.id;
   const [intervalMode, setIntervalMode] = useState<"15m" | "1h">("15m");
+  const [nextNightOnly, setNextNightOnly] = useState(true);
   const [storedDeviceIds, setStoredDeviceIds] = useState<string[]>([]);
   const [selectionOwner, setSelectionOwner] = useState<string | null>(null);
   const [selectedSlots, setSelectedSlots] = useState<string[]>([]);
@@ -172,10 +174,23 @@ export default function ShellySchedulePage() {
     [priceQuery.data, now],
   );
   const priceSlots = schedulePriceSlots.filter((slot) => slot.time.valueOf() > now);
+  const night = getNextNightRange(now);
+  const visibleSlots = nextNightOnly
+    ? priceSlots.filter((slot) => slot.time.valueOf() >= night.start && slot.time.valueOf() < night.end)
+    : priceSlots;
+  const completeNight = hasCompleteNightPrices(priceSlots, night.start, night.end, now);
   const priceRows = useMemo(
-    () => makePriceRows(priceSlots, intervalMode, today),
-    [priceSlots, intervalMode, today],
+    () => makePriceRows(visibleSlots, intervalMode, today),
+    [visibleSlots, intervalMode, today],
   );
+  const cheapestWindows = ([1, 2, 3] as const).map((hours) => ({
+    hours,
+    slots: nextNightOnly && !completeNight ? [] : getCheapestScheduleWindow(visibleSlots, hours),
+  }));
+  const cheapestMixedWindows = ([2, 3, 4] as const).map((hours) => ({
+    hours,
+    slots: nextNightOnly && !completeNight ? [] : getCheapestScheduleWithMinimumHourBlocks(visibleSlots, hours),
+  }));
   const selectedSlotSet = new Set(selectedSlots);
   const selectedIntervals = priceSlots.filter(
     (slot) => selectedSlotSet.has(slot.key) && slot.time.isAfter(currentTime),
@@ -283,7 +298,7 @@ export default function ShellySchedulePage() {
 
   const selectAllFutureSlots = () => {
     updateSlots(
-      priceSlots
+      visibleSlots
         .filter((slot) => slot.time.isAfter(currentTime))
         .map((slot) => slot.key),
     );
@@ -464,11 +479,23 @@ export default function ShellySchedulePage() {
           <ToggleButton value="15m">15 min</ToggleButton>
           <ToggleButton value="1h">Tunti</ToggleButton>
         </ToggleButtonGroup>
+        <FormControlLabel
+          control={
+            <Switch
+              checked={nextNightOnly}
+              onChange={(event) => {
+                setNextNightOnly(event.target.checked);
+                updateSlots([]);
+              }}
+            />
+          }
+          label="Seuraava yö (22–07)"
+        />
         <Box sx={{ display: "flex", gap: 1, ml: "auto" }}>
           <Button
             size="small"
             onClick={selectAllFutureSlots}
-            disabled={!priceSlots.length}
+            disabled={!visibleSlots.length}
           >
             Valitse tulevat
           </Button>
@@ -481,6 +508,47 @@ export default function ShellySchedulePage() {
           </Button>
         </Box>
       </Box>
+
+      <Box sx={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", alignItems: "center", gap: 1, mb: 2 }}>
+        <Typography variant="body2" color="text.secondary">
+          Halvin yhtenäinen jakso:
+        </Typography>
+        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+          {cheapestWindows.map(({ hours, slots }) => (
+            <Button
+              key={hours}
+              size="small"
+              variant="outlined"
+              disabled={slots.length === 0}
+              onClick={() => updateSlots(slots.map((slot) => slot.key))}
+            >
+              {hours} h
+            </Button>
+          ))}
+        </Box>
+        <Typography variant="body2" color="text.secondary">
+          Halvin yhdistelmä (1h):
+        </Typography>
+        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+          {cheapestMixedWindows.map(({ hours, slots }) => (
+            <Button
+              key={hours}
+              size="small"
+              variant="outlined"
+              disabled={slots.length === 0}
+              onClick={() => updateSlots(slots.map((slot) => slot.key))}
+            >
+              {hours} h
+            </Button>
+          ))}
+        </Box>
+      </Box>
+
+      {nextNightOnly && !completeNight && !priceQuery.isLoading && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Kaikkia yön jäljellä olevia hintoja ei ole saatavilla. Halvimmat jaksot näytetään, kun hinnat ovat valmiit.
+        </Alert>
+      )}
 
       <TableContainer
         component={Paper}

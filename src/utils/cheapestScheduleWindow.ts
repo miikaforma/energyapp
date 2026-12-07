@@ -10,9 +10,19 @@ type PriceSlot = {
   price: number;
 };
 
+/**
+ * The night (22:00–07:00 Helsinki time) that is in progress or comes next.
+ * Before 07:00 the night that started yesterday evening is still ongoing,
+ * so it is returned instead of the following one.
+ */
 export function getNextNightRange(now: number) {
   const zone = "Europe/Helsinki";
-  const date = dayjs(now).tz(zone).format("YYYY-MM-DD");
+  const localNow = dayjs(now).tz(zone);
+  const today = localNow.format("YYYY-MM-DD");
+  const nightHasEnded = !localNow.isBefore(dayjs.tz(`${today} 07:00`, zone));
+  const date = nightHasEnded
+    ? today
+    : dayjs(today).subtract(1, "day").format("YYYY-MM-DD");
   const nextDate = dayjs(date).add(1, "day").format("YYYY-MM-DD");
   return {
     start: dayjs.tz(`${date} 22:00`, zone).valueOf(),

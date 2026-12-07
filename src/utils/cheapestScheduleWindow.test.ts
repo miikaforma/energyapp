@@ -37,6 +37,24 @@ test("next night uses Helsinki calendar time across daylight saving changes", ()
   });
 });
 
+test("uses the ongoing night after midnight and before 07:00", () => {
+  const ongoingNight = {
+    start: Date.parse("2026-12-07T20:00:00Z"),
+    end: Date.parse("2026-12-08T05:00:00Z"),
+  };
+  // 00:01, 03:00 and 06:59 Helsinki time on 8.12.
+  assert.deepEqual(getNextNightRange(Date.parse("2026-12-07T22:01:00Z")), ongoingNight);
+  assert.deepEqual(getNextNightRange(Date.parse("2026-12-08T01:00:00Z")), ongoingNight);
+  assert.deepEqual(getNextNightRange(Date.parse("2026-12-08T04:59:00Z")), ongoingNight);
+  // From 07:00 onwards the coming night is used.
+  assert.deepEqual(getNextNightRange(Date.parse("2026-12-08T05:00:00Z")), {
+    start: Date.parse("2026-12-08T20:00:00Z"),
+    end: Date.parse("2026-12-09T05:00:00Z"),
+  });
+  // 23:30 on 7.12. is the same night as 00:01 on 8.12.
+  assert.deepEqual(getNextNightRange(Date.parse("2026-12-07T21:30:00Z")), ongoingNight);
+});
+
 test("night suggestions require every remaining quarter-hour price", () => {
   const start = Date.parse("2026-12-05T20:00:00Z");
   const end = start + 9 * 60 * 60 * 1000;

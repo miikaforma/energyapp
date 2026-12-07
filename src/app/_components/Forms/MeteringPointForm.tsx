@@ -3,21 +3,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
+    Autocomplete,
     Box,
     Button,
-    MenuItem,
-    TextField,
-    Typography,
-    Stack,
+    Chip,
     CircularProgress,
-    ButtonGroup,
-    Divider,
-    FormControl,
-    InputLabel,
-    Select,
-    Checkbox,
-    ListItemText,
+    IconButton,
+    Paper,
+    Stack,
+    TextField,
+    ToggleButton,
+    ToggleButtonGroup,
+    Typography,
 } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import { accountingPointTypeDescriptions, accountingPointTypeLabels, formatEan } from '@energyapp/app/_components/Contracts/metering-point-display';
 import { useForm } from '@tanstack/react-form';
 import { accountingPointType } from '@energyapp/generated/enums';
 import useUpsertMeteringPoint from '@energyapp/app/_hooks/mutations/contract/useUpsertMeteringPoint';
@@ -27,11 +27,6 @@ import useGetMeteringPointAccessUsers from '@energyapp/app/_hooks/queries/contra
 import useSetMeteringPointUserAccesses from '@energyapp/app/_hooks/mutations/contract/useSetMeteringPointUserAccesses';
 import { type meteringPoint as MeteringPointType } from "@energyapp/generated/client";
 import dayjs from 'dayjs';
-
-const accountingPointTypeLabels: Record<string, string> = {
-    AG01: 'AG01 - Kulutus (Consumption)',
-    AG02: 'AG02 - Tuotanto (Production)',
-};
 
 export default function MeteringPointForm() {
     const router = useRouter();
@@ -43,7 +38,7 @@ export default function MeteringPointForm() {
     // Fetch metering point data if editing
     const { data: meteringPoint, isLoading: isMeteringPointLoading } = useGetMeteringPoint({ meteringPointId });
     const { data: userAccesses } = useGetMeteringPointUserAccesses({ meteringPointId });
-    const { data: users } = useGetMeteringPointAccessUsers();
+    const { data: users } = useGetMeteringPointAccessUsers({ enabled: isEdit });
 
     const setUserAccesses = useSetMeteringPointUserAccesses();
 
@@ -52,12 +47,13 @@ export default function MeteringPointForm() {
         setSelectedUserIds(userAccesses.map((access) => access.userId));
     }, [isEdit, userAccesses]);
 
-    const upsert = useUpsertMeteringPoint({
-        onSuccess: () => {
-            // onSuccess?.();
-            router.push('/settings/meteringPoints');
-        },
-    });
+    const upsert = useUpsertMeteringPoint();
+    const savedUserIds = (userAccesses ?? []).map((access) => access.userId);
+    const accessesChanged =
+        isEdit &&
+        userAccesses !== undefined &&
+        (savedUserIds.length !== selectedUserIds.length ||
+            savedUserIds.some((id) => !selectedUserIds.includes(id)));
 
     const initialValues = useMemo<MeteringPointFormValues>(() => {
         if (isEdit && meteringPoint) {
@@ -97,208 +93,266 @@ export default function MeteringPointForm() {
                         : value.start_date,
             };
 
-            await upsert.mutateAsync(payload);
+            try {
+                await upsert.mutateAsync(payload);
+                if (accessesChanged && meteringPointId) {
+                    await setUserAccesses.mutateAsync({
+                        metering_point_ean: meteringPointId,
+                        userIds: selectedUserIds,
+                    });
+                }
+            } catch {
+                // The hooks show an error toast; stay on the page.
+                return;
+            }
+            router.push('/settings/meteringPoints');
         },
     });
 
     if (isEdit && isMeteringPointLoading) {
         return (
-            <Box sx={{ margin: '40px auto', borderRadius: 4, boxShadow: 2, p: 3, display: 'grid', placeItems: 'center' }}>
-                <CircularProgress />
+            <Box sx={{ display: 'grid', placeItems: 'center', py: 6 }}>
+                <CircularProgress aria-label="Ladataan mittapaikkaa" />
             </Box>
         );
     }
 
+    const sectionSx = { p: { xs: 1.5, sm: 2 }, borderRadius: 1 } as const;
+    const sectionTitle = (title: string, caption?: string) => (
+        <Box sx={{ mb: 1.5 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{title}</Typography>
+            {caption && (
+                <Typography variant="caption" color="text.secondary">{caption}</Typography>
+            )}
+        </Box>
+    );
+    const userLabel = (user: { id: string; email: string | null; name: string | null }) =>
+        user.email ?? user.name ?? user.id;
+    const selectedUsers = (users ?? []).filter((user) => selectedUserIds.includes(user.id));
+
     return (
-        <Box sx={{ maxWidth: 500, mx: 'auto', mt: 4 }}>
-            <Typography variant="h5" mb={2} align="center">
-                {isEdit ? 'Muokkaa mittauspistettä' : 'Luo mittauspiste'}
-            </Typography>
+        <Box sx={{ width: '100%', maxWidth: 640, mx: 'auto' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                <IconButton aria-label="Takaisin mittapaikkoihin" onClick={() => router.push('/settings/meteringPoints')} sx={{ ml: -1 }}>
+                    <ArrowBackIcon />
+                </IconButton>
+                <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="h6" component="h1" sx={{ lineHeight: 1.2 }}>
+                        {isEdit ? 'Muokkaa mittapaikkaa' : 'Uusi mittapaikka'}
+                    </Typography>
+                    {isEdit && meteringPointId && (
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>
+                            EAN {formatEan(meteringPointId)}
+                        </Typography>
+                    )}
+                </Box>
+            </Box>
+
             <form
                 onSubmit={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    form.handleSubmit();
+                    void form.handleSubmit();
                 }}
+                noValidate
             >
                 <Stack spacing={2}>
-                    <form.Field name="metering_point_ean" validators={{
-                        onBlur: ({ value }) => !value.trim() ? 'EAN-tunnus on pakollinen' : undefined,
-                    }}>
-                        {(field) => (
-                            <TextField
-                                label="EAN-tunnus"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(e.target.value)}
-                                onBlur={field.handleBlur}
-                                required
-                                disabled={isEdit}
-                                error={field.state.meta.isTouched && !field.state.meta.isValid}
-                                helperText={field.state.meta.isTouched ? field.state.meta.errors.join(', ') : ' '}
-                            />
-                        )}
-                    </form.Field>
-                    <form.Field name="type">
-                        {(field) => (
-                            <TextField
-                                select
-                                label="Tyyppi"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(e.target.value as accountingPointType)}
-                                required
-                                helperText="AG01 = Kulutus (Consumption), AG02 = Tuotanto (Production)"
-                            >
-                                {Object.values(accountingPointType).map((t) => (
-                                    <MenuItem key={t} value={t}>
-                                        {accountingPointTypeLabels[t] || t}
-                                    </MenuItem>
-                                ))}
-                            </TextField>
-                        )}
-                    </form.Field>
-                    <form.Field name="street_name">
-                        {(field) => (
-                            <TextField
-                                label="Katuosoite"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(e.target.value)}
-                            />
-                        )}
-                    </form.Field>
-                    <form.Field name="building_number">
-                        {(field) => (
-                            <TextField
-                                label="Rakennusnumero"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(e.target.value)}
-                            />
-                        )}
-                    </form.Field>
-                    <form.Field name="postal_code">
-                        {(field) => (
-                            <TextField
-                                label="Postinumero"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(e.target.value)}
-                            />
-                        )}
-                    </form.Field>
-                    <form.Field name="post_office">
-                        {(field) => (
-                            <TextField
-                                label="Postitoimipaikka"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(e.target.value)}
-                            />
-                        )}
-                    </form.Field>
-                    <form.Field name="start_date">
-                        {(field) => (
-                            <TextField
-                                label="Aloituspäivä"
-                                type="date"
-                                value={
-                                    field.state.value instanceof Date
-                                        ? dayjs(field.state.value).format('YYYY-MM-DD')
-                                        : ''
-                                }
-                                onChange={(e) => {
-                                    const parts = e.target.value.split('-');
-                                    if (parts.length !== 3) return;
-
-                                    const year = Number(parts[0]);
-                                    const month = Number(parts[1]);
-                                    const day = Number(parts[2]);
-
-                                    if (
-                                        Number.isNaN(year) ||
-                                        Number.isNaN(month) ||
-                                        Number.isNaN(day)
-                                    ) {
-                                        return;
-                                    }
-
-                                    field.handleChange(new Date(year, month - 1, day, 0, 0, 0));
+                    <Paper variant="outlined" sx={sectionSx}>
+                        {sectionTitle('Mittapaikka')}
+                        <Stack spacing={2}>
+                            <form.Field
+                                name="metering_point_ean"
+                                validators={{
+                                    onBlur: ({ value }) => !value.trim() ? 'EAN-tunnus on pakollinen' : undefined,
+                                    onSubmit: ({ value }) => !value.trim() ? 'EAN-tunnus on pakollinen' : undefined,
                                 }}
-                                InputLabelProps={{ shrink: true }}
-                            />
-                        )}
-                    </form.Field>
+                            >
+                                {(field) => (
+                                    <TextField
+                                        label="EAN-tunnus"
+                                        value={field.state.value}
+                                        onChange={(e) => field.handleChange(e.target.value.replace(/\s/g, ''))}
+                                        onBlur={field.handleBlur}
+                                        required
+                                        disabled={isEdit}
+                                        error={field.state.meta.isTouched && !field.state.meta.isValid}
+                                        helperText={
+                                            field.state.meta.isTouched && !field.state.meta.isValid
+                                                ? field.state.meta.errors.join(', ')
+                                                : isEdit
+                                                    ? 'EAN-tunnusta ei voi muuttaa'
+                                                    : '18-numeroinen tunnus sähkölaskulta'
+                                        }
+                                        slotProps={{ htmlInput: { inputMode: 'numeric', autoComplete: 'off' } }}
+                                    />
+                                )}
+                            </form.Field>
+
+                            <form.Field name="type">
+                                {(field) => (
+                                    <Box>
+                                        <ToggleButtonGroup
+                                            exclusive
+                                            fullWidth
+                                            value={field.state.value}
+                                            onChange={(_e, value: accountingPointType | null) => {
+                                                if (value) field.handleChange(value);
+                                            }}
+                                            aria-label="Mittapaikan tyyppi"
+                                        >
+                                            {Object.values(accountingPointType).map((t) => (
+                                                <ToggleButton key={t} value={t}>
+                                                    {accountingPointTypeLabels[t] ?? t}
+                                                </ToggleButton>
+                                            ))}
+                                        </ToggleButtonGroup>
+                                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5, mx: 1.75 }}>
+                                            {accountingPointTypeDescriptions[field.state.value]}
+                                        </Typography>
+                                    </Box>
+                                )}
+                            </form.Field>
+
+                            <form.Field name="start_date">
+                                {(field) => (
+                                    <TextField
+                                        label="Aloituspäivä"
+                                        type="date"
+                                        value={
+                                            field.state.value instanceof Date
+                                                ? dayjs(field.state.value).format('YYYY-MM-DD')
+                                                : ''
+                                        }
+                                        onChange={(e) => {
+                                            const [year, month, day] = e.target.value.split('-').map(Number);
+                                            if (!year || !month || !day) return;
+                                            field.handleChange(new Date(year, month - 1, day, 0, 0, 0));
+                                        }}
+                                        slotProps={{ inputLabel: { shrink: true } }}
+                                    />
+                                )}
+                            </form.Field>
+                        </Stack>
+                    </Paper>
+
+                    <Paper variant="outlined" sx={sectionSx}>
+                        {sectionTitle('Osoite')}
+                        <Stack spacing={2}>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 1.5 }}>
+                                <form.Field name="street_name">
+                                    {(field) => (
+                                        <TextField
+                                            label="Katuosoite"
+                                            value={field.state.value ?? ''}
+                                            onChange={(e) => field.handleChange(e.target.value)}
+                                            slotProps={{ htmlInput: { autoComplete: 'address-line1' } }}
+                                        />
+                                    )}
+                                </form.Field>
+                                <form.Field name="building_number">
+                                    {(field) => (
+                                        <TextField
+                                            label="Numero"
+                                            value={field.state.value ?? ''}
+                                            onChange={(e) => field.handleChange(e.target.value)}
+                                        />
+                                    )}
+                                </form.Field>
+                            </Box>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(124px, 1fr) 2fr', gap: 1.5 }}>
+                                <form.Field name="postal_code">
+                                    {(field) => (
+                                        <TextField
+                                            label="Postinumero"
+                                            value={field.state.value ?? ''}
+                                            onChange={(e) => field.handleChange(e.target.value)}
+                                            slotProps={{ htmlInput: { inputMode: 'numeric', autoComplete: 'postal-code' } }}
+                                        />
+                                    )}
+                                </form.Field>
+                                <form.Field name="post_office">
+                                    {(field) => (
+                                        <TextField
+                                            label="Postitoimipaikka"
+                                            value={field.state.value ?? ''}
+                                            onChange={(e) => field.handleChange(e.target.value)}
+                                            slotProps={{ htmlInput: { autoComplete: 'address-level2' } }}
+                                        />
+                                    )}
+                                </form.Field>
+                            </Box>
+                        </Stack>
+                    </Paper>
 
                     {isEdit && (
-                        <>
-                            <Divider />
-                            <Typography variant="subtitle1">Käyttöoikeudet</Typography>
-                            <FormControl fullWidth>
-                                <InputLabel id="metering-point-users-label">Käyttäjät</InputLabel>
-                                <Select
-                                    labelId="metering-point-users-label"
-                                    multiple
-                                    value={selectedUserIds}
-                                    label="Käyttäjät"
-                                    onChange={(e) => {
-                                        const value = e.target.value;
-                                        setSelectedUserIds(typeof value === 'string' ? value.split(',') : value);
-                                    }}
-                                    renderValue={(selected) => {
-                                        const selectedIds = selected as string[];
-                                        const labels = selectedIds
-                                            .map((id) => {
-                                                const user = users?.find((u) => u.id === id);
-                                                return user?.email ?? user?.name ?? id;
-                                            })
-                                            .filter(Boolean);
-                                        return labels.join(', ');
-                                    }}
-                                >
-                                    {(users ?? []).map((user) => {
-                                        const label = user.email ?? user.name ?? user.id;
+                        <Paper variant="outlined" sx={sectionSx}>
+                            {sectionTitle('Käyttöoikeudet', 'Käyttäjät, jotka näkevät mittapaikan tiedot ja sopimukset.')}
+                            <Autocomplete
+                                multiple
+                                options={users ?? []}
+                                value={selectedUsers}
+                                onChange={(_e, value) => setSelectedUserIds(value.map((user) => user.id))}
+                                getOptionLabel={userLabel}
+                                isOptionEqualToValue={(option, value) => option.id === value.id}
+                                disableCloseOnSelect
+                                filterSelectedOptions
+                                noOptionsText="Ei käyttäjiä"
+                                renderValue={(value, getItemProps) =>
+                                    value.map((user, index) => {
+                                        const { key, ...itemProps } = getItemProps({ index });
                                         return (
-                                            <MenuItem key={user.id} value={user.id}>
-                                                <Checkbox checked={selectedUserIds.includes(user.id)} />
-                                                <ListItemText primary={label} />
-                                            </MenuItem>
+                                            <Chip
+                                                key={key}
+                                                {...itemProps}
+                                                label={userLabel(user)}
+                                                size="small"
+                                                sx={{ borderRadius: 1 }}
+                                            />
                                         );
-                                    })}
-                                </Select>
-                            </FormControl>
-                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                                <Button
-                                    type="button"
-                                    variant="outlined"
-                                    disabled={!meteringPointId || setUserAccesses.isLoading}
-                                    onClick={async () => {
-                                        if (!meteringPointId) return;
-                                        await setUserAccesses.mutateAsync({
-                                            metering_point_ean: meteringPointId,
-                                            userIds: selectedUserIds,
-                                        });
-                                    }}
-                                >
-                                    Tallenna käyttöoikeudet
-                                </Button>
-                            </Stack>
-                        </>
+                                    })
+                                }
+                                renderInput={(params) => (
+                                    <TextField {...params} label="Käyttäjät" placeholder="Hae käyttäjää" />
+                                )}
+                            />
+                            {accessesChanged && (
+                                <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 1 }}>
+                                    Muutokset tallennetaan, kun painat Tallenna.
+                                </Typography>
+                            )}
+                        </Paper>
                     )}
 
-                    <ButtonGroup variant="contained" aria-label="Action button group" sx={{ width: '100%' }}>
-                        <Button
-                            type="button"
-                            variant="outlined"
-                            color="secondary"
-                            fullWidth
-                            onClick={() => router.push('/settings/meteringPoints')}
-                        >
+                    <Paper
+                        elevation={6}
+                        sx={{
+                            position: 'sticky',
+                            bottom: { xs: 64, sm: 72 },
+                            zIndex: 10,
+                            display: 'flex',
+                            gap: 1,
+                            p: 1,
+                            borderRadius: 1,
+                            border: '1px solid',
+                            borderColor: 'divider',
+                        }}
+                    >
+                        <Button type="button" color="inherit" onClick={() => router.push('/settings/meteringPoints')} sx={{ flex: 1 }}>
                             Peruuta
                         </Button>
                         <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
                             {([canSubmit, isSubmitting]) => (
-                                <Button type="submit" variant="contained" color="primary" fullWidth disabled={!canSubmit || isSubmitting}>
+                                <Button
+                                    type="submit"
+                                    variant="contained"
+                                    disabled={!canSubmit || isSubmitting}
+                                    sx={{ flex: 2 }}
+                                >
                                     {isSubmitting ? 'Tallennetaan...' : 'Tallenna'}
                                 </Button>
                             )}
                         </form.Subscribe>
-                    </ButtonGroup>
+                    </Paper>
                 </Stack>
             </form>
         </Box>

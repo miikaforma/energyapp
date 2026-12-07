@@ -2,25 +2,41 @@ import { Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography }
 
 interface ContractDeleteProps {
   open: boolean;
+  /** e.g. "Tuntihinnoittelu, 1.1.2026 – toistaiseksi" */
+  contractLabel: string;
+  /** The contract before the deleted one; it is extended to cover the gap. */
+  previousContractLabel?: string;
+  isDeleting?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }
 
-export default function ContractDelete({ open, onClose, onConfirm }: ContractDeleteProps) {
+export default function ContractDelete({
+  open,
+  contractLabel,
+  previousContractLabel,
+  isDeleting = false,
+  onClose,
+  onConfirm,
+}: ContractDeleteProps) {
   return (
-    <Dialog open={open} onClose={onClose}>
-      <DialogTitle>Vahvista poisto</DialogTitle>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle>Poistetaanko sopimus?</DialogTitle>
       <DialogContent>
-        <Typography>
-          Haluatko varmasti poistaa sopimuksen?
-        </Typography>
+        <Typography sx={{ fontWeight: 700, mb: 1 }}>{contractLabel}</Typography>
+        {previousContractLabel && (
+          <Typography variant="body2" color="text.secondary">
+            Edellinen sopimus, {previousContractLabel}, jatketaan kattamaan
+            poistetun sopimuksen ajan.
+          </Typography>
+        )}
       </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} color="secondary">
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose} color="inherit">
           Peruuta
         </Button>
-        <Button onClick={onConfirm} color="error" variant="contained">
-          Poista
+        <Button onClick={onConfirm} color="error" variant="contained" disabled={isDeleting}>
+          {isDeleting ? 'Poistetaan...' : 'Poista'}
         </Button>
       </DialogActions>
     </Dialog>

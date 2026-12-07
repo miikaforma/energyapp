@@ -10,8 +10,14 @@ import {
     Stack,
     CircularProgress,
     MenuItem,
-    ButtonGroup,
+    FormControlLabel,
+    IconButton,
+    Paper,
+    Switch,
 } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import NumberInput from '@energyapp/app/_components/Forms/NumberInput';
+import { contractTypeDescriptions, contractTypeLabels } from '@energyapp/app/_components/Contracts/contract-display';
 import { useForm } from '@tanstack/react-form';
 import dayjs from 'dayjs';
 import useGetContract from '@energyapp/app/_hooks/queries/contract/useGetContract';
@@ -41,13 +47,6 @@ type ContractFormValues = {
     negative_no_tax_transfer?: boolean;
 
     tax_percentage: number;
-};
-
-const contractTypeLabels: Record<number, string> = {
-    1: 'Ei sopimusta',
-    2: 'Kiinteä',
-    3: 'Tuntihinnoittelu',
-    4: 'Hybridi',
 };
 
 export default function ContractForm() {
@@ -155,7 +154,7 @@ export default function ContractForm() {
 
                 night_start_hour: value.night_start_hour ?? undefined,
                 night_end_hour: value.night_end_hour ?? undefined,
-                basic_fee: value.basic_fee,
+                basic_fee: value.basic_fee ?? 0,
                 day_fee: value.day_fee ?? undefined,
                 night_fee: value.night_fee ?? undefined,
                 margin: value.margin ?? undefined,
@@ -163,10 +162,10 @@ export default function ContractForm() {
 
                 night_start_hour_transfer: value.night_start_hour_transfer ?? undefined,
                 night_end_hour_transfer: value.night_end_hour_transfer ?? undefined,
-                basic_fee_transfer: value.basic_fee_transfer,
-                day_fee_transfer: value.day_fee_transfer,
-                night_fee_transfer: value.night_fee_transfer,
-                tax_fee_transfer: value.tax_fee_transfer,
+                basic_fee_transfer: value.basic_fee_transfer ?? 0,
+                day_fee_transfer: value.day_fee_transfer ?? 0,
+                night_fee_transfer: value.night_fee_transfer ?? 0,
+                tax_fee_transfer: value.tax_fee_transfer ?? 0,
                 negative_no_tax_transfer: value.negative_no_tax_transfer ?? false,
 
                 tax_percentage: value.tax_percentage ?? 25.5,
@@ -210,362 +209,398 @@ export default function ContractForm() {
         );
     }
 
-    const parseOptionalNumber = (value: string): number | undefined => {
-        if (value === '') return undefined;
-        return Number(value);
-    };
+    const isMissing = (value: number | undefined) =>
+        value === undefined || value === null || Number.isNaN(value) ? 'Pakollinen' : undefined;
+    const isHour = (value: number | undefined) =>
+        value === undefined || value === null
+            ? undefined
+            : Number.isInteger(value) && value >= 0 && value <= 23
+                ? undefined
+                : 'Tunti 0–23';
+    const errorText = (meta: { isTouched: boolean; errors: unknown[] }) =>
+        meta.errors.length > 0 && meta.isTouched ? meta.errors.join(', ') : undefined;
+
+    const sectionSx = { p: { xs: 1.5, sm: 2 }, borderRadius: 1 } as const;
+    const pairSx = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 } as const;
+    const sectionTitle = (title: string, caption?: string) => (
+        <Box sx={{ mb: 1.5 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{title}</Typography>
+            {caption && (
+                <Typography variant="caption" color="text.secondary">{caption}</Typography>
+            )}
+        </Box>
+    );
 
     return (
-        <Box sx={{ maxWidth: 600, mx: 'auto', mt: 4 }}>
-            <Typography variant="h5" mb={2} align="center">
-                {isEdit ? 'Muokkaa sopimusta' : 'Luo uusi sopimus'}
-            </Typography>
+        <Box sx={{ width: '100%', maxWidth: 640, mx: 'auto' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                <IconButton aria-label="Takaisin" onClick={() => router.back()} sx={{ ml: -1 }}>
+                    <ArrowBackIcon />
+                </IconButton>
+                <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="h6" component="h1" sx={{ lineHeight: 1.2 }}>
+                        {isEdit ? 'Muokkaa sopimusta' : templateId ? 'Uusi sopimus pohjasta' : 'Uusi sopimus'}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                        Käyttöpaikka {meteringPointId}
+                    </Typography>
+                </Box>
+            </Box>
 
             <form
                 onSubmit={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    form.handleSubmit();
+                    void form.handleSubmit();
                 }}
+                noValidate
             >
                 <Stack spacing={2}>
-                    {/* Metering point EAN */}
-                    <form.Field name="metering_point_ean">
-                        {(field) => (
-                            <TextField
-                                label="Mittapaikan EAN"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(e.target.value)}
-                                required
-                                disabled={true}
-                                error={field.state.meta.isTouched && !field.state.meta.isValid}
-                                helperText={
-                                    field.state.meta.isTouched
-                                        ? field.state.meta.errors.join(', ')
-                                        : ' '
-                                }
-                            />
-                        )}
-                    </form.Field>
+                    <Paper variant="outlined" sx={sectionSx}>
+                        {sectionTitle('Sopimus')}
+                        <Stack spacing={2}>
+                            <form.Field name="contract_type">
+                                {(field) => (
+                                    <TextField
+                                        select
+                                        fullWidth
+                                        label="Tyyppi"
+                                        value={field.state.value}
+                                        onChange={(e) => {
+                                            const newType = Number(e.target.value);
+                                            field.handleChange(newType);
+                                            if (newType === 3) {
+                                                form.setFieldValue('day_fee', undefined as never);
+                                                form.setFieldValue('night_fee', undefined as never);
+                                            } else if (newType === 2 || newType === 4) {
+                                                form.setFieldValue('margin', undefined as never);
+                                            }
+                                        }}
+                                        helperText={contractTypeDescriptions[field.state.value]}
+                                        required
+                                    >
+                                        {Object.entries(contractTypeLabels).map(([key, label]) => (
+                                            <MenuItem key={key} value={Number(key)}>
+                                                {label}
+                                            </MenuItem>
+                                        ))}
+                                    </TextField>
+                                )}
+                            </form.Field>
 
-                    {/* Contract type */}
-                    <form.Field name="contract_type">
-                        {(field) => (
-                            <TextField
-                                select
-                                label="Tyyppi"
-                                value={field.state.value}
-                                onChange={(e) => {
-                                    const newType = Number(e.target.value);
-                                    field.handleChange(newType);
-                                    if (newType === 3) {
-                                        form.setFieldValue('day_fee', undefined as never);
-                                        form.setFieldValue('night_fee', undefined as never);
-                                    } else if (newType === 2 || newType === 4) {
-                                        form.setFieldValue('margin', undefined as never);
-                                    }
-                                }}
-                                required
-                            >
-                                {Object.entries(contractTypeLabels).map(([key, label]) => (
-                                    <MenuItem key={key} value={Number(key)}>
-                                        {label}
-                                    </MenuItem>
-                                ))}
-                            </TextField>
-                        )}
-                    </form.Field>
-
-                    {/* Start and end date */}
-                    <form.Field name="start_date">
-                        {(field) => (
-                            <TextField
-                                label="Aloituspäivä"
-                                type="date"
-                                value={
-                                    field.state.value instanceof Date
-                                        ? dayjs(field.state.value).format('YYYY-MM-DD')
-                                        : ''
-                                }
-                                onChange={(e) => {
-                                    const v = e.target.value;
-                                    if (!v) return;
-                                    const [year, month, day] = v.split('-').map(Number);
-                                    if (!year || !month || !day) return;
-                                    field.handleChange(new Date(year, month - 1, day));
-                                }}
-                                required
-                            />
-                        )}
-                    </form.Field>
-
-                    <form.Field name="end_date">
-                        {(field) => (
-                            <TextField
-                                label="Lopetuspäivä"
-                                type="date"
-                                value={
-                                    field.state.value instanceof Date
-                                        ? dayjs(field.state.value).format('YYYY-MM-DD')
-                                        : ''
-                                }
-                                onChange={(e) => {
-                                    const v = e.target.value;
-                                    if (!v) return;
-                                    const [year, month, day] = v.split('-').map(Number);
-                                    if (!year || !month || !day) return;
-                                    field.handleChange(new Date(year, month - 1, day));
-                                }}
-                                disabled={true}
-                                helperText="Valinnainen"
-                            />
-                        )}
-                    </form.Field>
-
-                    {/* Energy section */}
-                    <Typography variant="subtitle1">Energia (kulutus)</Typography>
-
-                    <form.Field name="night_start_hour">
-                        {(field) => (
-                            <TextField
-                                label="Yöajan alku (h)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                inputProps={{ min: 0, max: 23 }}
-                            />
-                        )}
-                    </form.Field>
-
-                    <form.Field name="night_end_hour">
-                        {(field) => (
-                            <TextField
-                                label="Yöajan loppu (h)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                inputProps={{ min: 0, max: 23 }}
-                            />
-                        )}
-                    </form.Field>
-
-                    <form.Field name="basic_fee">
-                        {(field) => (
-                            <TextField
-                                label="Perusmaksu (€/kk)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                required
-                            />
-                        )}
-                    </form.Field>
+                            <Box sx={pairSx}>
+                                <form.Field name="start_date">
+                                    {(field) => (
+                                        <TextField
+                                            label="Alkaa"
+                                            type="date"
+                                            value={
+                                                field.state.value instanceof Date
+                                                    ? dayjs(field.state.value).format('YYYY-MM-DD')
+                                                    : ''
+                                            }
+                                            onChange={(e) => {
+                                                const v = e.target.value;
+                                                if (!v) return;
+                                                const [year, month, day] = v.split('-').map(Number);
+                                                if (!year || !month || !day) return;
+                                                field.handleChange(new Date(year, month - 1, day));
+                                            }}
+                                            slotProps={{ inputLabel: { shrink: true } }}
+                                            required
+                                        />
+                                    )}
+                                </form.Field>
+                                <form.Field name="end_date">
+                                    {(field) => (
+                                        <TextField
+                                            label="Päättyy"
+                                            value={
+                                                field.state.value instanceof Date
+                                                    ? dayjs(field.state.value).format('D.M.YYYY')
+                                                    : 'Toistaiseksi'
+                                            }
+                                            disabled
+                                            slotProps={{ inputLabel: { shrink: true } }}
+                                        />
+                                    )}
+                                </form.Field>
+                            </Box>
+                            <Typography variant="caption" color="text.secondary" sx={{ mt: '4px !important' }}>
+                                Päättymispäivä asetetaan automaattisesti, kun seuraava sopimus lisätään.
+                            </Typography>
+                        </Stack>
+                    </Paper>
 
                     <form.Subscribe selector={(state) => state.values.contract_type}>
                         {(contractType) => (
-                            <>
-                                {contractType !== 3 && (
-                                    <>
-                                        <form.Field name="day_fee">
-                                            {(field) => (
-                                                <TextField
-                                                    label="Päivän hinta (snt/kWh)"
-                                                    type="number"
-                                                    value={field.state.value ?? ''}
-                                                    onChange={(e) => field.handleChange(parseOptionalNumber(e.target.value) as never)}
-                                                />
-                                            )}
-                                        </form.Field>
-
-                                        <form.Field name="night_fee">
-                                            {(field) => (
-                                                <TextField
-                                                    label="Yön hinta (snt/kWh)"
-                                                    type="number"
-                                                    value={field.state.value ?? ''}
-                                                    onChange={(e) => field.handleChange(parseOptionalNumber(e.target.value) as never)}
-                                                />
-                                            )}
-                                        </form.Field>
-                                    </>
-                                )}
-
-                                {contractType !== 2 && contractType !== 4 && (
-                                    <form.Field
-                                        name="margin"
-                                        validators={{
-                                            onChange: ({ value, fieldApi }) => {
-                                                const type = fieldApi.form.getFieldValue('contract_type');
-                                                if (type === 3 && (value === undefined || value === null)) {
-                                                    return 'Marginaali on pakollinen tuntihinnoittelulla';
-                                                }
-                                                return undefined;
-                                            },
-                                            onSubmit: ({ value, fieldApi }) => {
-                                                const type = fieldApi.form.getFieldValue('contract_type');
-                                                if (type === 3 && (value === undefined || value === null)) {
-                                                    return 'Marginaali on pakollinen tuntihinnoittelulla';
-                                                }
-                                                return undefined;
-                                            },
-                                        }}
-                                    >
+                            <Paper variant="outlined" sx={sectionSx}>
+                                {sectionTitle('Energia', 'Sähkönmyyjän hinnat')}
+                                <Stack spacing={2}>
+                                    <form.Field name="basic_fee" validators={{ onChange: ({ value }) => isMissing(value), onSubmit: ({ value }) => isMissing(value) }}>
                                         {(field) => (
-                                            <TextField
-                                                label="Marginaali (snt/kWh)"
-                                                type="number"
-                                                value={field.state.value ?? ''}
-                                                onChange={(e) => field.handleChange(parseOptionalNumber(e.target.value) as never)}
-                                                required={contractType === 3}
-                                                error={field.state.meta.isTouched && !field.state.meta.isValid}
-                                                helperText={
-                                                    field.state.meta.isTouched
-                                                        ? field.state.meta.errors.join(', ')
-                                                        : ' '
-                                                }
+                                            <NumberInput
+                                                label="Perusmaksu"
+                                                unit="€/kk"
+                                                value={field.state.value}
+                                                onChange={(value) => field.handleChange(value as never)}
+                                                onBlur={field.handleBlur}
+                                                error={Boolean(errorText(field.state.meta))}
+                                                helperText={errorText(field.state.meta)}
+                                                required
                                             />
                                         )}
                                     </form.Field>
-                                )}
-                            </>
+
+                                    {(contractType === 2 || contractType === 4) && (
+                                        <Box sx={pairSx}>
+                                            <form.Field name="day_fee">
+                                                {(field) => (
+                                                    <NumberInput
+                                                        label="Päivä"
+                                                        unit="snt/kWh"
+                                                        value={field.state.value}
+                                                        onChange={(value) => field.handleChange(value as never)}
+                                                    />
+                                                )}
+                                            </form.Field>
+                                            <form.Field name="night_fee">
+                                                {(field) => (
+                                                    <NumberInput
+                                                        label="Yö"
+                                                        unit="snt/kWh"
+                                                        value={field.state.value}
+                                                        onChange={(value) => field.handleChange(value as never)}
+                                                    />
+                                                )}
+                                            </form.Field>
+                                        </Box>
+                                    )}
+
+                                    {contractType === 3 && (
+                                        <form.Field
+                                            name="margin"
+                                            validators={{
+                                                onChange: ({ value }) => isMissing(value) && 'Marginaali on pakollinen tuntihinnoittelulla',
+                                                onSubmit: ({ value }) => isMissing(value) && 'Marginaali on pakollinen tuntihinnoittelulla',
+                                            }}
+                                        >
+                                            {(field) => (
+                                                <NumberInput
+                                                    label="Marginaali"
+                                                    unit="snt/kWh"
+                                                    value={field.state.value}
+                                                    onChange={(value) => field.handleChange(value as never)}
+                                                    onBlur={field.handleBlur}
+                                                    error={Boolean(errorText(field.state.meta))}
+                                                    helperText={errorText(field.state.meta)}
+                                                    required
+                                                />
+                                            )}
+                                        </form.Field>
+                                    )}
+
+                                    <Box sx={pairSx}>
+                                        <form.Field name="night_start_hour" validators={{ onChange: ({ value }) => isHour(value) }}>
+                                            {(field) => (
+                                                <NumberInput
+                                                    integer
+                                                    label="Yö alkaa"
+                                                    unit="h"
+                                                    value={field.state.value}
+                                                    onChange={(value) => field.handleChange(value as never)}
+                                                    error={Boolean(errorText(field.state.meta))}
+                                                    helperText={errorText(field.state.meta)}
+                                                />
+                                            )}
+                                        </form.Field>
+                                        <form.Field name="night_end_hour" validators={{ onChange: ({ value }) => isHour(value) }}>
+                                            {(field) => (
+                                                <NumberInput
+                                                    integer
+                                                    label="Yö päättyy"
+                                                    unit="h"
+                                                    value={field.state.value}
+                                                    onChange={(value) => field.handleChange(value as never)}
+                                                    error={Boolean(errorText(field.state.meta))}
+                                                    helperText={errorText(field.state.meta)}
+                                                />
+                                            )}
+                                        </form.Field>
+                                    </Box>
+
+                                    <form.Field name="tax_percentage" validators={{ onChange: ({ value }) => isMissing(value), onSubmit: ({ value }) => isMissing(value) }}>
+                                        {(field) => (
+                                            <NumberInput
+                                                label="ALV"
+                                                unit="%"
+                                                value={field.state.value}
+                                                onChange={(value) => field.handleChange(value as never)}
+                                                onBlur={field.handleBlur}
+                                                error={Boolean(errorText(field.state.meta))}
+                                                helperText={errorText(field.state.meta)}
+                                                required
+                                            />
+                                        )}
+                                    </form.Field>
+
+                                    <form.Field name="negative_no_tax">
+                                        {(field) => (
+                                            <FormControlLabel
+                                                control={
+                                                    <Switch
+                                                        checked={Boolean(field.state.value)}
+                                                        onChange={(e) => field.handleChange(e.target.checked)}
+                                                    />
+                                                }
+                                                label="Negatiivinen spot-hinta ilman ALV:tä"
+                                            />
+                                        )}
+                                    </form.Field>
+                                </Stack>
+                            </Paper>
                         )}
                     </form.Subscribe>
 
-                    <form.Field name="negative_no_tax">
-                        {(field) => (
-                            <TextField
-                                select
-                                label="Negatiivinen ilman veroa"
-                                value={field.state.value ? 'true' : 'false'}
-                                onChange={(e) => field.handleChange(e.target.value === 'true')}
-                            >
-                                <MenuItem value="false">Ei</MenuItem>
-                                <MenuItem value="true">Kyllä</MenuItem>
-                            </TextField>
-                        )}
-                    </form.Field>
+                    <Paper variant="outlined" sx={sectionSx}>
+                        {sectionTitle('Siirto', 'Verkkoyhtiön hinnat')}
+                        <Stack spacing={2}>
+                            <form.Field name="basic_fee_transfer" validators={{ onChange: ({ value }) => isMissing(value), onSubmit: ({ value }) => isMissing(value) }}>
+                                {(field) => (
+                                    <NumberInput
+                                        label="Perusmaksu"
+                                        unit="€/kk"
+                                        value={field.state.value}
+                                        onChange={(value) => field.handleChange(value as never)}
+                                        onBlur={field.handleBlur}
+                                        error={Boolean(errorText(field.state.meta))}
+                                        helperText={errorText(field.state.meta)}
+                                        required
+                                    />
+                                )}
+                            </form.Field>
 
-                    {/* Transfer section */}
-                    <Typography variant="subtitle1">Siirto</Typography>
+                            <Box sx={pairSx}>
+                                <form.Field name="day_fee_transfer" validators={{ onChange: ({ value }) => isMissing(value), onSubmit: ({ value }) => isMissing(value) }}>
+                                    {(field) => (
+                                        <NumberInput
+                                            label="Päivä"
+                                            unit="snt/kWh"
+                                            value={field.state.value}
+                                            onChange={(value) => field.handleChange(value as never)}
+                                            onBlur={field.handleBlur}
+                                            error={Boolean(errorText(field.state.meta))}
+                                            helperText={errorText(field.state.meta)}
+                                            required
+                                        />
+                                    )}
+                                </form.Field>
+                                <form.Field name="night_fee_transfer" validators={{ onChange: ({ value }) => isMissing(value), onSubmit: ({ value }) => isMissing(value) }}>
+                                    {(field) => (
+                                        <NumberInput
+                                            label="Yö"
+                                            unit="snt/kWh"
+                                            value={field.state.value}
+                                            onChange={(value) => field.handleChange(value as never)}
+                                            onBlur={field.handleBlur}
+                                            error={Boolean(errorText(field.state.meta))}
+                                            helperText={errorText(field.state.meta)}
+                                            required
+                                        />
+                                    )}
+                                </form.Field>
+                            </Box>
 
-                    <form.Field name="night_start_hour_transfer">
-                        {(field) => (
-                            <TextField
-                                label="Siirron yöajan alku (h)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                inputProps={{ min: 0, max: 23 }}
-                            />
-                        )}
-                    </form.Field>
+                            <Box sx={pairSx}>
+                                <form.Field name="night_start_hour_transfer" validators={{ onChange: ({ value }) => isHour(value) }}>
+                                    {(field) => (
+                                        <NumberInput
+                                            integer
+                                            label="Yö alkaa"
+                                            unit="h"
+                                            value={field.state.value}
+                                            onChange={(value) => field.handleChange(value as never)}
+                                            error={Boolean(errorText(field.state.meta))}
+                                            helperText={errorText(field.state.meta)}
+                                        />
+                                    )}
+                                </form.Field>
+                                <form.Field name="night_end_hour_transfer" validators={{ onChange: ({ value }) => isHour(value) }}>
+                                    {(field) => (
+                                        <NumberInput
+                                            integer
+                                            label="Yö päättyy"
+                                            unit="h"
+                                            value={field.state.value}
+                                            onChange={(value) => field.handleChange(value as never)}
+                                            error={Boolean(errorText(field.state.meta))}
+                                            helperText={errorText(field.state.meta)}
+                                        />
+                                    )}
+                                </form.Field>
+                            </Box>
 
-                    <form.Field name="night_end_hour_transfer">
-                        {(field) => (
-                            <TextField
-                                label="Siirron yöajan loppu (h)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                inputProps={{ min: 0, max: 23 }}
-                            />
-                        )}
-                    </form.Field>
+                            <form.Field name="tax_fee_transfer" validators={{ onChange: ({ value }) => isMissing(value), onSubmit: ({ value }) => isMissing(value) }}>
+                                {(field) => (
+                                    <NumberInput
+                                        label="Sähkövero (siirron veromaksu)"
+                                        unit="snt/kWh"
+                                        value={field.state.value}
+                                        onChange={(value) => field.handleChange(value as never)}
+                                        onBlur={field.handleBlur}
+                                        error={Boolean(errorText(field.state.meta))}
+                                        helperText={errorText(field.state.meta) ?? 'Sis. ALV, kuten laskulla'}
+                                        required
+                                    />
+                                )}
+                            </form.Field>
 
-                    <form.Field name="basic_fee_transfer">
-                        {(field) => (
-                            <TextField
-                                label="Siirron perusmaksu (€/kk)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                required
-                            />
-                        )}
-                    </form.Field>
+                            <form.Field name="negative_no_tax_transfer">
+                                {(field) => (
+                                    <FormControlLabel
+                                        control={
+                                            <Switch
+                                                checked={Boolean(field.state.value)}
+                                                onChange={(e) => field.handleChange(e.target.checked)}
+                                            />
+                                        }
+                                        label="Siirto: negatiivinen ilman ALV:tä"
+                                    />
+                                )}
+                            </form.Field>
+                        </Stack>
+                    </Paper>
 
-                    <form.Field name="day_fee_transfer">
-                        {(field) => (
-                            <TextField
-                                label="Siirron päivän hinta (snt/kWh)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                required
-                            />
-                        )}
-                    </form.Field>
-
-                    <form.Field name="night_fee_transfer">
-                        {(field) => (
-                            <TextField
-                                label="Siirron yön hinta (snt/kWh)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                required
-                            />
-                        )}
-                    </form.Field>
-
-                    <form.Field name="tax_fee_transfer">
-                        {(field) => (
-                            <TextField
-                                label="Siirron veromaksu (snt/kWh)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                required
-                            />
-                        )}
-                    </form.Field>
-
-                    <form.Field name="negative_no_tax_transfer">
-                        {(field) => (
-                            <TextField
-                                select
-                                label="Siirto: neg. ilman veroa"
-                                value={field.state.value ? 'true' : 'false'}
-                                onChange={(e) => field.handleChange(e.target.value === 'true')}
-                            >
-                                <MenuItem value="false">Ei</MenuItem>
-                                <MenuItem value="true">Kyllä</MenuItem>
-                            </TextField>
-                        )}
-                    </form.Field>
-
-                    {/* Tax */}
-                    <form.Field name="tax_percentage">
-                        {(field) => (
-                            <TextField
-                                label="Veroprosentti (%)"
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(Number(e.target.value))}
-                                type="number"
-                                required
-                            />
-                        )}
-                    </form.Field>
-
-                    {/* Submit */}
-                    <ButtonGroup variant="contained" aria-label="Action button group" sx={{ width: '100%' }}>
-                        <Button
-                            type="button"
-                            variant="outlined"
-                            color="secondary"
-                            fullWidth
-                            onClick={() => router.back()}
-                        >
+                    <Paper
+                        elevation={6}
+                        sx={{
+                            position: 'sticky',
+                            bottom: { xs: 64, sm: 72 },
+                            zIndex: 10,
+                            display: 'flex',
+                            gap: 1,
+                            p: 1,
+                            borderRadius: 1,
+                            border: '1px solid',
+                            borderColor: 'divider',
+                        }}
+                    >
+                        <Button type="button" color="inherit" onClick={() => router.back()} sx={{ flex: 1 }}>
                             Peruuta
                         </Button>
                         <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
                             {([canSubmit, isSubmitting]) => (
-                                <Button type="submit" variant="contained" color="primary" fullWidth disabled={!canSubmit || isSubmitting}>
+                                <Button
+                                    type="submit"
+                                    variant="contained"
+                                    disabled={!canSubmit || isSubmitting}
+                                    sx={{ flex: 2 }}
+                                >
                                     {isSubmitting ? 'Tallennetaan...' : 'Tallenna'}
                                 </Button>
                             )}
                         </form.Subscribe>
-                    </ButtonGroup>
+                    </Paper>
                 </Stack>
             </form>
         </Box>

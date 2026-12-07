@@ -46,15 +46,37 @@ const getMeteringPoints = async (ctx: IContext) => {
     },
   });
 
+  const now = new Date();
   const meteringPoints = await ctx.db.meteringPoint.findMany({
     where: {
       metering_point_ean: {
         in: userAccesses.map((ua) => ua.accessId),
       },
     },
+    include: {
+      _count: { select: { contracts: true } },
+      // The contract in force now (contracts don't overlap).
+      contracts: {
+        where: {
+          start_date: { lte: now },
+          OR: [{ end_date: null }, { end_date: { gte: now } }],
+        },
+        orderBy: { start_date: "desc" },
+        take: 1,
+        select: { id: true, contract_type: true, start_date: true, end_date: true },
+      },
+    },
   });
 
-  return meteringPoints;
+  // Keep the access order (by access name).
+  const order = new Map(userAccesses.map((ua, index) => [ua.accessId, index]));
+  return meteringPoints
+    .map(({ contracts, _count, ...meteringPoint }) => ({
+      ...meteringPoint,
+      activeContract: contracts[0] ?? null,
+      contractCount: _count.contracts,
+    }))
+    .sort((a, b) => (order.get(a.metering_point_ean) ?? 0) - (order.get(b.metering_point_ean) ?? 0));
 };
 
 const getMeteringPoint = async (ctx: IContext, id: string) => {

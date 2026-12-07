@@ -16,7 +16,12 @@ const useUpsertContract = (options?: { onSuccess?: () => void }) => {
     },
     onError: (err: unknown) => {
       if (err instanceof TRPCClientError) {
-        toast.error("Sopimuksen tallennus epäonnistui. Yritä uudelleen.");
+        // CONFLICT carries a message meant for the user (e.g. same-day start).
+        toast.error(
+          err.data?.code === "CONFLICT"
+            ? err.message
+            : "Sopimuksen tallennus epäonnistui. Yritä uudelleen.",
+        );
       }
     },
   });

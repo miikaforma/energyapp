@@ -12,6 +12,7 @@ import { TimePeriod } from "@energyapp/shared/enums";
 import { TRPCError } from "@trpc/server";
 import { Prisma, ruuvi_measurements } from "@energyapp/generated/client";
 import { accountingPointType } from "@energyapp/generated/enums";
+import { findSameDayContract, getContractEndDateUpdates } from "@energyapp/utils/contractChain";
 
 export type DatePickerRange = {
   min?: Dayjs;
@@ -148,6 +149,24 @@ const checkMeteringPointAccess = async (ctx: IContext, meteringPointId: string) 
     });
   }
   return meteringPointAccess;
+};
+
+/**
+ * Recalculates the end dates of a metering point's contracts so that they
+ * follow each other without gaps or overlaps (see getContractEndDateUpdates).
+ * Also repairs chains broken by earlier versions.
+ */
+const updateContractEndDates = async (tx: Prisma.TransactionClient, meteringPointEan: string) => {
+  const contracts = await tx.contracts.findMany({
+    where: { metering_point_ean: meteringPointEan },
+    select: { id: true, start_date: true, end_date: true },
+  });
+  for (const update of getContractEndDateUpdates(contracts)) {
+    await tx.contracts.update({
+      where: { id: update.id },
+      data: { end_date: update.end_date },
+    });
+  }
 };
 
 export const contractRouter = createTRPCRouter({
@@ -490,65 +509,42 @@ export const contractRouter = createTRPCRouter({
     .mutation(async ({ input, ctx }) => {
       // Permission check for metering point
       await checkMeteringPointAccess(ctx, input.metering_point_ean);
-      if (input.id) {
-        // Update contract
-        // Get the current contract before update
-        const currentContract = await ctx.db.contracts.findUnique({
-          where: { id: input.id },
-        });
-        // If start_date is changing, update the previous contract's end_date
-        if (currentContract && dayjs(currentContract.start_date).toISOString() !== dayjs(input.start_date).toISOString()) {
-          // Find the previous contract (the one that ends where this one starts)
-          const previousContract = await ctx.db.contracts.findFirst({
-            where: {
-              metering_point_ean: input.metering_point_ean,
-              end_date: dayjs(currentContract.start_date).subtract(1, 'second').toDate(),
-              id: { not: input.id },
-            },
-            orderBy: { start_date: 'desc' },
-          });
-          if (previousContract) {
-            const newPrevEnd = dayjs(input.start_date).subtract(1, 'second').toDate();
-            await ctx.db.contracts.update({
-              where: { id: previousContract.id },
-              data: { end_date: newPrevEnd },
-            });
-          }
-        }
-        await ctx.db.contracts.update({
-          where: { id: input.id },
-          data: {
-            ...input,
-            start_date: new Date(input.start_date),
-            end_date: input.end_date ? new Date(input.end_date) : undefined,
-          },
-        });
-      } else {
-        // Create contract
-        // Find the latest contract for this metering point (open-ended)
-        const latestContract = await ctx.db.contracts.findFirst({
-          where: {
-            metering_point_ean: input.metering_point_ean,
-            end_date: null,
-          },
-          orderBy: { start_date: 'desc' },
-        });
-        // If found, set its end_date to one second before the new contract's start_date
-        if (latestContract) {
-          const prevEnd = dayjs(input.start_date).subtract(1, 'second').toDate();
-          await ctx.db.contracts.update({
-            where: { id: latestContract.id },
-            data: { end_date: prevEnd },
-          });
-        }
-        await ctx.db.contracts.create({
-          data: {
-            ...input,
-            start_date: new Date(input.start_date),
-            end_date: input.end_date ? new Date(input.end_date) : undefined,
-          },
-        });
+
+      // End dates are derived from the following contract's start, so the
+      // client's end_date is ignored.
+      const { id, end_date: _ignoredEndDate, ...fields } = input;
+      const startDate = new Date(input.start_date);
+      if (Number.isNaN(startDate.valueOf())) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Virheellinen aloituspäivä" });
       }
+
+      await ctx.db.$transaction(async (tx) => {
+        const existing = await tx.contracts.findMany({
+          where: { metering_point_ean: input.metering_point_ean },
+          select: { id: true, start_date: true },
+        });
+
+        if (id !== undefined && !existing.some((contract) => contract.id === id)) {
+          // The contract must belong to the metering point the user has access to.
+          throw new TRPCError({ code: "NOT_FOUND", message: "Sopimusta ei löytynyt" });
+        }
+        if (findSameDayContract(existing, startDate, id)) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Käyttöpaikalla on jo sopimus, joka alkaa samana päivänä",
+          });
+        }
+
+        const data = { ...fields, start_date: startDate };
+        if (id !== undefined) {
+          await tx.contracts.update({ where: { id }, data });
+        } else {
+          await tx.contracts.create({ data });
+        }
+
+        await updateContractEndDates(tx, input.metering_point_ean);
+      });
+
       return { success: true };
     }),
 
@@ -576,36 +572,8 @@ export const contractRouter = createTRPCRouter({
       await checkMeteringPointAccess(ctx, contract.metering_point_ean);
 
       await ctx.db.$transaction(async (tx) => {
-        const previousContract = await tx.contracts.findFirst({
-          where: {
-            metering_point_ean: contract.metering_point_ean,
-            start_date: { lt: contract.start_date },
-          },
-          orderBy: { start_date: "desc" },
-        });
-
-        const nextContract = await tx.contracts.findFirst({
-          where: {
-            metering_point_ean: contract.metering_point_ean,
-            start_date: { gt: contract.start_date },
-          },
-          orderBy: { start_date: "asc" },
-        });
-
-        await tx.contracts.delete({
-          where: { id: input.id },
-        });
-
-        if (previousContract) {
-          const adjustedEndDate = nextContract
-            ? dayjs(nextContract.start_date).subtract(1, "second").toDate()
-            : null;
-
-          await tx.contracts.update({
-            where: { id: previousContract.id },
-            data: { end_date: adjustedEndDate },
-          });
-        }
+        await tx.contracts.delete({ where: { id: input.id } });
+        await updateContractEndDates(tx, contract.metering_point_ean);
       });
 
       return { success: true };

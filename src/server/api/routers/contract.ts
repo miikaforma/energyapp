@@ -200,6 +200,71 @@ export const contractRouter = createTRPCRouter({
       return contracts;
     }),
 
+  // Contracts of a consumption metering point that are valid at some point in
+  // [startTime, endTime], with only the fields needed to price a kWh.
+  getPricingContracts: protectedProcedure
+    .input(z.object({
+      startTime: z.string().datetime({ offset: true }),
+      endTime: z.string().datetime({ offset: true }),
+      meteringPointEan: z.string().optional(),
+    }))
+    .query(async ({ input, ctx }) => {
+      const userAccesses = await ctx.db.userAccess.findMany({
+        where: { userId: ctx.session.user.id, type: "METERING_POINT" },
+        select: { accessId: true, serviceAccess: { select: { accessName: true } } },
+        orderBy: { serviceAccess: { accessName: "asc" } },
+      });
+      const consumptionPoints = await ctx.db.meteringPoint.findMany({
+        where: {
+          metering_point_ean: { in: userAccesses.map((access) => access.accessId) },
+          type: accountingPointType.AG01,
+        },
+        select: { metering_point_ean: true },
+      });
+      const consumptionEans = new Set(consumptionPoints.map((point) => point.metering_point_ean));
+      const meteringPoints = userAccesses
+        .filter((access) => consumptionEans.has(access.accessId))
+        .map((access) => ({
+          ean: access.accessId,
+          name: access.serviceAccess.accessName ?? access.accessId,
+        }));
+
+      const meteringPointEan = meteringPoints.find((point) => point.ean === input.meteringPointEan)?.ean
+        ?? meteringPoints[0]?.ean
+        ?? null;
+      if (!meteringPointEan) {
+        return { meteringPoints, meteringPointEan, contracts: [] };
+      }
+
+      const contracts = await ctx.db.contracts.findMany({
+        where: {
+          metering_point_ean: meteringPointEan,
+          start_date: { lte: new Date(input.endTime) },
+          OR: [{ end_date: null }, { end_date: { gte: new Date(input.startTime) } }],
+        },
+        orderBy: { start_date: "asc" },
+        select: {
+          id: true,
+          contract_type: true,
+          start_date: true,
+          end_date: true,
+          night_start_hour: true,
+          night_end_hour: true,
+          day_fee: true,
+          night_fee: true,
+          margin: true,
+          negative_no_tax: true,
+          night_start_hour_transfer: true,
+          night_end_hour_transfer: true,
+          day_fee_transfer: true,
+          night_fee_transfer: true,
+          tax_fee_transfer: true,
+          tax_percentage: true,
+        },
+      });
+      return { meteringPoints, meteringPointEan, contracts };
+    }),
+
   getContract: protectedProcedure
     .input(z.object({ contractId: z.number() }))
     .query(async ({ input, ctx }) => {

@@ -7,12 +7,16 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   FormControlLabel,
-  FormGroup,
+  IconButton,
+  Link,
+  MenuItem,
+  TextField,
   Paper,
   Switch,
   Table,
@@ -23,12 +27,16 @@ import {
   TableRow,
   ToggleButton,
   ToggleButtonGroup,
-  Tooltip,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import CheckIcon from "@mui/icons-material/Check";
+import CloseIcon from "@mui/icons-material/Close";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { Tag } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import utc from "dayjs/plugin/utc";
@@ -38,6 +46,19 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
 import CurrentSchedules from "@energyapp/app/_components/Shelly/current-schedules";
+import {
+  averagePrice,
+  formatDayLabel,
+  formatDuration,
+  formatPrice,
+  formatTimeRange,
+  getHelsinkiDay,
+  getTotalPriceColor,
+  groupSlotRuns,
+  SLOT_DURATION_MS,
+} from "@energyapp/utils/scheduleDisplay";
+import { calculateContractPrice, calculateSettingsPrice, findContractAt } from "@energyapp/utils/contractPrice";
+import { useSettingsStore } from "@energyapp/app/_stores/settings/settings";
 import { getCheapestScheduleWindow, getCheapestScheduleWithMinimumHourBlocks, getNextNightRange, hasCompleteNightPrices } from "@energyapp/utils/cheapestScheduleWindow";
 
 dayjs.extend(utc);
@@ -45,40 +66,42 @@ dayjs.extend(timezone);
 
 const HELSINKI_TIMEZONE = "Europe/Helsinki";
 
-const getSpotPriceColor = (price: number) =>
-  price < 10 ? "green" : price < 15 ? "yellow" : price < 20 ? "orange" : "red";
-
 type PriceSlot = {
   key: string;
   time: Dayjs;
+  /** Spot with VAT + transfer + electricity tax (+ spot margin), c/kWh. Used for everything on this page. */
   price: number;
+  /** Spot price with VAT, c/kWh. Shown for reference only. */
+  spotPrice: number;
+  priceSource: "contract" | "settings";
 };
 
 type PriceRow = {
   key: string;
+  day: string;
   slots: PriceSlot[];
   timeLabel: string;
   price: number;
+  spotPrice: number;
 };
 
 const makePriceRows = (
   slots: PriceSlot[],
   interval: "15m" | "1h",
-  today: string,
 ) => {
-  const formatRowTime = (time: Dayjs) => {
-    const localTime = time.tz(HELSINKI_TIMEZONE);
-    return localTime.format("YYYY-MM-DD") === today
-      ? localTime.format("HH:mm")
-      : `${localTime.format("DD.MM")} ${localTime.format("HH:mm")}`;
-  };
+  const formatRowTime = (time: Dayjs) =>
+    time.tz(HELSINKI_TIMEZONE).format("HH:mm");
+  const formatRowDay = (time: Dayjs) =>
+    time.tz(HELSINKI_TIMEZONE).format("YYYY-MM-DD");
 
   if (interval === "15m") {
     return slots.map((slot): PriceRow => ({
       key: slot.key,
+      day: formatRowDay(slot.time),
       slots: [slot],
       timeLabel: formatRowTime(slot.time),
       price: slot.price,
+      spotPrice: slot.spotPrice,
     }));
   }
 
@@ -95,17 +118,19 @@ const makePriceRows = (
     const lastSlot = hourSlots[hourSlots.length - 1]!.time.add(15, "minute");
     return {
       key: String(hourStart),
+      day: formatRowDay(firstSlot),
       slots: hourSlots,
       timeLabel: `${formatRowTime(firstSlot)}–${formatRowTime(lastSlot)}`,
-      price:
-        hourSlots.reduce((total, slot) => total + slot.price, 0) /
-        hourSlots.length,
+      price: averagePrice(hourSlots)!,
+      spotPrice: averagePrice(hourSlots.map((slot) => ({ price: slot.spotPrice })))!,
     };
   });
 };
 
 export default function ShellySchedulePage() {
   const router = useRouter();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const { data: session, status: sessionStatus } = useSession();
   const userId = session?.user?.id;
   const [intervalMode, setIntervalMode] = useState<"15m" | "1h">("15m");
@@ -115,6 +140,9 @@ export default function ShellySchedulePage() {
   const [selectedSlots, setSelectedSlots] = useState<string[]>([]);
   const [turnOffImmediately, setTurnOffImmediately] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [meteringPointEan, setMeteringPointEan] = useState<string | undefined>();
+  const [meteringPointOwner, setMeteringPointOwner] = useState<string | null>(null);
+  const priceSettings = useSettingsStore((state) => state.settings);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [applyResult, setApplyResult] = useState<{
@@ -153,26 +181,52 @@ export default function ShellySchedulePage() {
     },
     { enabled: hasPriceHorizon, refetchInterval: 5 * 60 * 1000 },
   );
+  const contractQuery = api.contract.getPricingContracts.useQuery(
+    {
+      startTime: startTime.toISOString(),
+      endTime: endTime.toISOString(),
+      meteringPointEan,
+    },
+    {
+      enabled: hasPriceHorizon && Boolean(userId) && meteringPointOwner === userId,
+      refetchOnWindowFocus: false,
+    },
+  );
+  const contractsPending =
+    hasPriceHorizon &&
+    Boolean(userId) &&
+    (meteringPointOwner !== userId || contractQuery.isInitialLoading);
   const previewMutation = api.shelly.previewScheduleReplacement.useMutation();
   const applyMutation = api.shelly.applyScheduleReplacement.useMutation();
   const utils = api.useUtils();
 
+  const contracts = contractQuery.data?.contracts;
   const schedulePriceSlots = useMemo(
     () =>
-      (priceQuery.data?.prices ?? []).flatMap((price) => {
+      (priceQuery.data?.prices ?? []).flatMap((price): PriceSlot[] => {
         if (!price.time) return [];
         const time = dayjs(price.time);
-        if (time.valueOf() + 15 * 60 * 1000 <= now) return [];
+        const timestamp = time.valueOf();
+        if (timestamp + SLOT_DURATION_MS <= now) return [];
+        const contract = contracts ? findContractAt(contracts, timestamp) : undefined;
         return [
           {
             key: time.toISOString(),
             time,
-            price: price.price_with_tax,
+            price: contract
+              ? calculateContractPrice(price.price, timestamp, contract)
+              : calculateSettingsPrice(price.price_with_tax, timestamp, priceSettings),
+            spotPrice: price.price_with_tax,
+            priceSource: contract ? "contract" : "settings",
           },
         ];
       }),
-    [priceQuery.data, now],
+    [priceQuery.data, now, contracts, priceSettings],
   );
+  const settingsPricedCount = schedulePriceSlots.filter(
+    (slot) => slot.priceSource === "settings",
+  ).length;
+  const meteringPoints = contractQuery.data?.meteringPoints ?? [];
   const priceSlots = schedulePriceSlots.filter((slot) => slot.time.valueOf() > now);
   const night = getNextNightRange(now);
   const visibleSlots = nextNightOnly
@@ -180,16 +234,16 @@ export default function ShellySchedulePage() {
     : priceSlots;
   const completeNight = hasCompleteNightPrices(priceSlots, night.start, night.end, now);
   const priceRows = useMemo(
-    () => makePriceRows(visibleSlots, intervalMode, today),
-    [visibleSlots, intervalMode, today],
+    () => makePriceRows(visibleSlots, intervalMode),
+    [visibleSlots, intervalMode],
   );
   const cheapestWindows = ([1, 2, 3] as const).map((hours) => ({
     hours,
-    slots: nextNightOnly && !completeNight ? [] : getCheapestScheduleWindow(visibleSlots, hours),
+    slots: contractsPending || (nextNightOnly && !completeNight) ? [] : getCheapestScheduleWindow(visibleSlots, hours),
   }));
   const cheapestMixedWindows = ([2, 3, 4] as const).map((hours) => ({
     hours,
-    slots: nextNightOnly && !completeNight ? [] : getCheapestScheduleWithMinimumHourBlocks(visibleSlots, hours),
+    slots: contractsPending || (nextNightOnly && !completeNight) ? [] : getCheapestScheduleWithMinimumHourBlocks(visibleSlots, hours),
   }));
   const selectedSlotSet = new Set(selectedSlots);
   const selectedIntervals = priceSlots.filter(
@@ -200,6 +254,36 @@ export default function ShellySchedulePage() {
     selectedSlots: selectedIntervals.map((slot) => slot.key),
   };
   const preview = previewMutation.data;
+  const selectedAveragePrice = averagePrice(selectedIntervals);
+  const selectedRuns = groupSlotRuns(selectedIntervals, (slot) => slot.time.valueOf());
+  const isCurrentSelection = (slots: PriceSlot[]) =>
+    slots.length > 0 &&
+    slots.length === selectedSlots.length &&
+    slots.every((slot) => selectedSlotSet.has(slot.key));
+
+  useEffect(() => {
+    if (!userId || meteringPointOwner === userId) return;
+    let saved: string | undefined;
+    try {
+      saved = localStorage.getItem(`shelly-schedule-metering-point:${userId}`) ?? undefined;
+    } catch {
+      saved = undefined;
+    }
+    setMeteringPointEan(saved);
+    setMeteringPointOwner(userId);
+  }, [userId, meteringPointOwner]);
+
+  const updateMeteringPoint = (ean: string) => {
+    setMeteringPointEan(ean);
+    updateSlots([]);
+    if (userId) {
+      try {
+        localStorage.setItem(`shelly-schedule-metering-point:${userId}`, ean);
+      } catch {
+        return;
+      }
+    }
+  };
 
   useEffect(() => {
     if (!userId || !deviceQuery.isSuccess || selectionOwner === userId) return;
@@ -353,19 +437,46 @@ export default function ShellySchedulePage() {
     return () => clearInterval(timerId);
   }, []);
 
+  const sectionSx = {
+    p: { xs: 1.5, sm: 2 },
+    mb: 2,
+    borderRadius: 2,
+  } as const;
+  const sectionTitleSx = { mb: 1.5, fontWeight: 700 } as const;
+  const presetGroups = [
+    { label: "Halvin yhtenäinen jakso", windows: cheapestWindows },
+    { label: "Halvimmat tunnit yhdistelmänä", windows: cheapestMixedWindows },
+  ];
+  const devicesWithoutIp = devices.filter((device) => !device.hasIpAddress);
+  const devicesLoading =
+    sessionStatus === "loading" ||
+    groupQuery.isLoading ||
+    deviceQuery.isLoading ||
+    (Boolean(userId) && selectionOwner !== userId && deviceQuery.isSuccess);
+  const canPreview =
+    selectedDeviceIds.length > 0 &&
+    selectedIntervals.length > 0 &&
+    !previewMutation.isLoading &&
+    !applyMutation.isLoading;
+
   return (
     <Box
       sx={{ width: "100%", maxWidth: 960, mx: "auto", color: "text.primary" }}
     >
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 3 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
         <Button
           aria-label="Takaisin Shelly-laitteisiin"
           onClick={() => router.push("/consumptions/shelly")}
           startIcon={<ArrowBackIcon />}
+          sx={{ ml: -1 }}
         >
-          Shelly-laitteet
+          Shelly
         </Button>
-        <Typography variant="h5" component="h1" sx={{ ml: "auto" }}>
+        <Typography
+          variant="h5"
+          component="h1"
+          sx={{ ml: "auto", fontSize: { xs: "1.25rem", sm: "1.5rem" } }}
+        >
           Spot-ajastus
         </Typography>
       </Box>
@@ -375,11 +486,12 @@ export default function ShellySchedulePage() {
           {pageError}
         </Alert>
       )}
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 700 }}>
+
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography variant="subtitle1" sx={sectionTitleSx}>
           1. Valitse laitteet
         </Typography>
-        {sessionStatus === "loading" || groupQuery.isLoading || deviceQuery.isLoading || (Boolean(userId) && selectionOwner !== userId && deviceQuery.isSuccess) ? (
+        {devicesLoading ? (
           <Typography color="text.secondary">
             Ladataan Shelly-laitteita...
           </Typography>
@@ -388,287 +500,351 @@ export default function ShellySchedulePage() {
         ) : (
           <>
             {groups.length > 0 && (
-              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
-                {groups.map((group) => {
-                  const groupDeviceIds = group.devices
-                    .map((device) => device.accessId)
-                    .filter((deviceId) => availableDeviceIds.has(deviceId));
-                  const isSelected =
-                    groupDeviceIds.length > 0 &&
-                    groupDeviceIds.every((deviceId) =>
-                      selectedDeviceIds.includes(deviceId),
+              <>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                  Ryhmät
+                </Typography>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1.5 }}>
+                  {groups.map((group) => {
+                    const groupDeviceIds = group.devices
+                      .map((device) => device.accessId)
+                      .filter((deviceId) => availableDeviceIds.has(deviceId));
+                    const isSelected =
+                      groupDeviceIds.length > 0 &&
+                      groupDeviceIds.every((deviceId) =>
+                        selectedDeviceIds.includes(deviceId),
+                      );
+                    return (
+                      <Chip
+                        sx={{ borderRadius: 1 }}
+                        key={group.groupKey}
+                        label={group.name}
+                        clickable
+                        color={isSelected ? "secondary" : "default"}
+                        variant={isSelected ? "filled" : "outlined"}
+                        icon={isSelected ? <CheckIcon /> : undefined}
+                        onClick={() => toggleGroup(groupDeviceIds)}
+                        disabled={groupDeviceIds.length === 0}
+                        aria-pressed={isSelected}
+                      />
                     );
+                  })}
+                </Box>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                  Laitteet
+                </Typography>
+              </>
+            )}
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+              {devices.map((device) => {
+                const isSelected = selectedDeviceIds.includes(device.accessId);
+                return (
+                  <Chip
+                    sx={{ borderRadius: 1 }}
+                    key={device.accessId}
+                    label={device.accessName}
+                    clickable
+                    color={isSelected ? "primary" : "default"}
+                    variant={isSelected ? "filled" : "outlined"}
+                    icon={
+                      isSelected ? (
+                        <CheckIcon />
+                      ) : !device.hasIpAddress ? (
+                        <WarningAmberIcon color="warning" />
+                      ) : undefined
+                    }
+                    onClick={() => toggleDevice(device.accessId, !isSelected)}
+                    aria-pressed={isSelected}
+                  />
+                );
+              })}
+            </Box>
+            {devicesWithoutIp.length > 0 && (
+              <Typography
+                variant="caption"
+                color="warning.main"
+                display="flex"
+                alignItems="center"
+                gap={0.5}
+                sx={{ mt: 1 }}
+              >
+                <WarningAmberIcon sx={{ fontSize: 14 }} />
+                Yksityinen IPv4-osoite puuttuu:{" "}
+                {devicesWithoutIp.map((device) => device.accessName).join(", ")}
+              </Typography>
+            )}
+          </>
+        )}
+      </Paper>
+
+      <CurrentSchedules deviceIds={selectedDeviceIds} prices={schedulePriceSlots} now={now} />
+
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography variant="subtitle1" sx={{ ...sectionTitleSx, mb: 0.5 }}>
+          2. Valitse ajat
+        </Typography>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+          Hinnat (spot + siirto + sähkövero, sopimuksen marginaali){" "}
+          {currentTime.tz(HELSINKI_TIMEZONE).format("D.M. HH:mm")} alkaen
+          {spotRangeQuery.data?.max
+            ? `, julkaistu ${dayjs(spotRangeQuery.data.max).tz(HELSINKI_TIMEZONE).format("D.M.")} asti`
+            : ""}
+        </Typography>
+
+        {meteringPoints.length > 1 && (
+          <TextField
+            select
+            size="small"
+            fullWidth
+            label="Sopimuksen käyttöpaikka"
+            value={contractQuery.data?.meteringPointEan ?? ""}
+            onChange={(event) => updateMeteringPoint(event.target.value)}
+            sx={{ mb: 1.5, maxWidth: { sm: 360 } }}
+          >
+            {meteringPoints.map((point) => (
+              <MenuItem key={point.ean} value={point.ean}>
+                {point.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+
+        {!contractsPending && schedulePriceSlots.length > 0 && settingsPricedCount > 0 && (
+          <Alert severity={contractQuery.isError ? "warning" : "info"} sx={{ mb: 1.5 }}>
+            {contractQuery.isError
+              ? "Sopimustietojen haku epäonnistui. "
+              : settingsPricedCount === schedulePriceSlots.length
+                ? "Voimassa olevaa sopimusta ei löytynyt. "
+                : "Kaikille ajoille ei löytynyt voimassa olevaa sopimusta. "}
+            {settingsPricedCount === schedulePriceSlots.length ? "Hinnat" : "Osa hinnoista"} on
+            laskettu <Link href="/settings/spotPrices">hinta-asetusten</Link> mukaan.{" "}
+            {!contractQuery.isError && (
+              <Link href="/settings/meteringPoints">Lisää sopimus</Link>
+            )}
+          </Alert>
+        )}
+
+        <Box
+          sx={{
+            display: "flex",
+            gap: { xs: 1, sm: 2 },
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            mb: 2,
+          }}
+        >
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={intervalMode}
+            onChange={(_event, value: "15m" | "1h" | null) => {
+              if (value) setIntervalMode(value);
+            }}
+            aria-label="Hintavälin tarkkuus"
+          >
+            <ToggleButton value="15m" sx={{ px: 2 }}>15 min</ToggleButton>
+            <ToggleButton value="1h" sx={{ px: 2 }}>Tunti</ToggleButton>
+          </ToggleButtonGroup>
+          <FormControlLabel
+            sx={{ mr: 0 }}
+            control={
+              <Switch
+                checked={nextNightOnly}
+                onChange={(event) => {
+                  setNextNightOnly(event.target.checked);
+                  updateSlots([]);
+                }}
+              />
+            }
+            label="Vain yö 22–07"
+          />
+        </Box>
+
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, mb: 2 }}>
+          {presetGroups.map((presetGroup) => (
+            <Box key={presetGroup.label}>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                {presetGroup.label}
+              </Typography>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 1, maxWidth: { sm: 360 } }}>
+                {presetGroup.windows.map(({ hours, slots }) => {
+                  const isActive = isCurrentSelection(slots);
                   return (
                     <Button
-                      key={group.groupKey}
-                      size="small"
-                      variant={isSelected ? "contained" : "outlined"}
-                      onClick={() => toggleGroup(groupDeviceIds)}
-                      disabled={groupDeviceIds.length === 0}
+                      key={hours}
+                      variant={isActive ? "contained" : "outlined"}
+                      disabled={slots.length === 0}
+                      onClick={() => updateSlots(slots.map((slot) => slot.key))}
+                      aria-pressed={isActive}
                     >
-                      {group.name}
+                      {hours} h
                     </Button>
                   );
                 })}
               </Box>
-            )}
-            <FormGroup
-              row
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-              }}
-            >
-              {devices.map((device) => (
-                <FormControlLabel
-                  key={device.accessId}
-                  control={
-                    <Checkbox
-                      checked={selectedDeviceIds.includes(device.accessId)}
-                      onChange={(event) =>
-                        toggleDevice(device.accessId, event.target.checked)
-                      }
-                    />
-                  }
-                  label={
-                    <Box>
-                      <Typography variant="body2">
-                        {device.accessName}
-                      </Typography>
-                      {!device.hasIpAddress && (
-                        <Typography variant="caption" color="warning.main">
-                          Yksityinen IPv4-osoite puuttuu
-                        </Typography>
-                      )}
-                    </Box>
-                  }
-                />
-              ))}
-            </FormGroup>
-          </>
+            </Box>
+          ))}
+        </Box>
+
+        {nextNightOnly && !completeNight && !priceQuery.isLoading && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            Kaikkia yön jäljellä olevia hintoja ei ole saatavilla. Halvimmat jaksot näytetään, kun hinnat ovat valmiit.
+          </Alert>
         )}
-      </Box>
 
-      <CurrentSchedules deviceIds={selectedDeviceIds} prices={schedulePriceSlots} now={now} />
-
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Tulevat spot-hinnat{" "}
-        {currentTime.tz(HELSINKI_TIMEZONE).format("D.M. HH:mm")} alkaen
-        {spotRangeQuery.data?.max
-          ? `, julkaistu ${dayjs(spotRangeQuery.data.max).tz(HELSINKI_TIMEZONE).format("D.M.")} asti`
-          : ""}
-      </Typography>
-      <Box
-        sx={{
-          display: "flex",
-          gap: 2,
-          alignItems: "center",
-          flexWrap: "wrap",
-          mb: 2,
-        }}
-      >
-        <ToggleButtonGroup
-          size="small"
-          exclusive
-          value={intervalMode}
-          onChange={(_event, value: "15m" | "1h" | null) => {
-            if (value) setIntervalMode(value);
-          }}
-          aria-label="Hintavälin tarkkuus"
-        >
-          <ToggleButton value="15m">15 min</ToggleButton>
-          <ToggleButton value="1h">Tunti</ToggleButton>
-        </ToggleButtonGroup>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={nextNightOnly}
-              onChange={(event) => {
-                setNextNightOnly(event.target.checked);
-                updateSlots([]);
-              }}
-            />
-          }
-          label="Seuraava yö (22–07)"
-        />
-        <Box sx={{ display: "flex", gap: 1, ml: "auto" }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mr: "auto" }}>
+            Tai napauta rivejä:
+          </Typography>
           <Button
             size="small"
             onClick={selectAllFutureSlots}
             disabled={!visibleSlots.length}
           >
-            Valitse tulevat
+            Kaikki
           </Button>
           <Button
             size="small"
+            color="inherit"
             onClick={() => updateSlots([])}
             disabled={!selectedSlots.length}
           >
             Tyhjennä
           </Button>
         </Box>
-      </Box>
 
-      <Box sx={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", alignItems: "center", gap: 1, mb: 2 }}>
-        <Typography variant="body2" color="text.secondary">
-          Halvin yhtenäinen jakso:
-        </Typography>
-        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-          {cheapestWindows.map(({ hours, slots }) => (
-            <Button
-              key={hours}
-              size="small"
-              variant="outlined"
-              disabled={slots.length === 0}
-              onClick={() => updateSlots(slots.map((slot) => slot.key))}
-            >
-              {hours} h
-            </Button>
-          ))}
-        </Box>
-        <Typography variant="body2" color="text.secondary">
-          Halvin yhdistelmä (1h):
-        </Typography>
-        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-          {cheapestMixedWindows.map(({ hours, slots }) => (
-            <Button
-              key={hours}
-              size="small"
-              variant="outlined"
-              disabled={slots.length === 0}
-              onClick={() => updateSlots(slots.map((slot) => slot.key))}
-            >
-              {hours} h
-            </Button>
-          ))}
-        </Box>
-      </Box>
-
-      {nextNightOnly && !completeNight && !priceQuery.isLoading && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          Kaikkia yön jäljellä olevia hintoja ei ole saatavilla. Halvimmat jaksot näytetään, kun hinnat ovat valmiit.
-        </Alert>
-      )}
-
-      <TableContainer
-        component={Paper}
-        variant="outlined"
-        sx={{ maxHeight: "54vh", mb: 2 }}
-      >
-        <Table size="small" stickyHeader aria-label="Sähkön spot-hinnat">
-          <TableHead>
-            <TableRow>
-              <TableCell padding="checkbox" />
-              <TableCell>Aika</TableCell>
-              <TableCell align="right">Sähkön hinta</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {spotRangeQuery.isLoading ||
-            (hasPriceHorizon && priceQuery.isLoading) ? (
-              <TableRow>
-                <TableCell colSpan={3}>Ladataan hintoja...</TableCell>
-              </TableRow>
-            ) : !hasPriceHorizon ? (
-              <TableRow>
-                <TableCell colSpan={3}>
-                  Tulevia spot-hintoja ei ole vielä julkaistu.
-                </TableCell>
-              </TableRow>
-            ) : priceRows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={3}>
-                  Tulevia spot-hintoja ei löytynyt.
-                </TableCell>
-              </TableRow>
-            ) : (
-              priceRows.map((row) => {
-                const eligibleSlots = row.slots.filter((slot) =>
-                  slot.time.isAfter(currentTime),
-                );
-                const checked =
-                  eligibleSlots.length > 0 &&
-                  eligibleSlots.every((slot) => selectedSlotSet.has(slot.key));
-                const indeterminate =
-                  !checked &&
-                  eligibleSlots.some((slot) => selectedSlotSet.has(slot.key));
-                return (
-                  <TableRow
-                    hover
-                    key={row.key}
-                    selected={checked}
-                    role="checkbox"
-                    aria-checked={checked}
-                    tabIndex={eligibleSlots.length > 0 ? 0 : -1}
-                    onClick={() => toggleRow(row)}
-                    onKeyDown={(event) => toggleRowFromKeyboard(event, row)}
-                    sx={{
-                      cursor: eligibleSlots.length > 0 ? "pointer" : "default",
-                      opacity: eligibleSlots.length === 0 ? 0.48 : 1,
-                      "& .MuiTableCell-root": { py: 1.25 },
-                    }}
-                  >
-                    <TableCell padding="checkbox">
-                      <Checkbox
-                        size="small"
-                        checked={checked}
-                        indeterminate={indeterminate}
-                        disabled={eligibleSlots.length === 0}
-                        onChange={() => toggleRow(row)}
-                        onClick={(event) => event.stopPropagation()}
-                        inputProps={{
-                          "aria-label": `Valitse aikaväli ${row.timeLabel}`,
-                        }}
-                      />
-                    </TableCell>
-                    <TableCell>{row.timeLabel}</TableCell>
-                    <TableCell align="right">
-                      <Tag color={getSpotPriceColor(row.price)}>
-                        {row.price.toLocaleString("fi-FI", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })} c/kWh
-                      </Tag>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
-
-      <Box
-        sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}
-      >
-        <Typography color="text.secondary">
-          {selectedDeviceIds.length} laitetta · {selectedIntervals.length} × 15
-          min valittu
-        </Typography>
-        <Button
-          variant="contained"
-          onClick={previewReplacement}
-          disabled={
-            selectedDeviceIds.length === 0 ||
-            selectedIntervals.length === 0 ||
-            previewMutation.isLoading ||
-            applyMutation.isLoading
-          }
+        <TableContainer
+          component={Paper}
+          variant="outlined"
+          sx={{
+            maxHeight: { xs: "none", sm: "54vh" },
+            overflow: { xs: "visible", sm: "auto" },
+          }}
         >
-          {previewMutation.isLoading
-            ? "Haetaan aikatauluja..."
-            : "Korvaa aikataulut"}
-        </Button>
-      </Box>
+          <Table size="small" stickyHeader aria-label="Sähkön spot-hinnat">
+            <TableHead>
+              <TableRow>
+                <TableCell padding="checkbox" />
+                <TableCell>Aika</TableCell>
+                <TableCell align="right">Hinta</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {spotRangeQuery.isLoading ||
+              (hasPriceHorizon && (priceQuery.isLoading || contractsPending)) ? (
+                <TableRow>
+                  <TableCell colSpan={3}>Ladataan hintoja...</TableCell>
+                </TableRow>
+              ) : !hasPriceHorizon ? (
+                <TableRow>
+                  <TableCell colSpan={3}>
+                    Tulevia spot-hintoja ei ole vielä julkaistu.
+                  </TableCell>
+                </TableRow>
+              ) : priceRows.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={3}>
+                    Tulevia spot-hintoja ei löytynyt.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                priceRows.flatMap((row, rowIndex) => {
+                  const eligibleSlots = row.slots.filter((slot) =>
+                    slot.time.isAfter(currentTime),
+                  );
+                  const checked =
+                    eligibleSlots.length > 0 &&
+                    eligibleSlots.every((slot) => selectedSlotSet.has(slot.key));
+                  const indeterminate =
+                    !checked &&
+                    eligibleSlots.some((slot) => selectedSlotSet.has(slot.key));
+                  const startsDay =
+                    rowIndex === 0 || priceRows[rowIndex - 1]!.day !== row.day;
+                  const rows: React.ReactNode[] = [];
+                  if (startsDay) {
+                    rows.push(
+                      <TableRow key={`day-${row.day}`}>
+                        <TableCell
+                          colSpan={3}
+                          sx={{
+                            py: 0.75,
+                            bgcolor: "action.hover",
+                            fontWeight: 700,
+                            fontSize: "0.8rem",
+                            textTransform: "uppercase",
+                            letterSpacing: 0.5,
+                            color: "text.secondary",
+                          }}
+                        >
+                          {formatDayLabel(row.day, today)}
+                        </TableCell>
+                      </TableRow>,
+                    );
+                  }
+                  rows.push(
+                    <TableRow
+                      hover
+                      key={row.key}
+                      selected={checked}
+                      role="checkbox"
+                      aria-checked={checked}
+                      tabIndex={eligibleSlots.length > 0 ? 0 : -1}
+                      onClick={() => toggleRow(row)}
+                      onKeyDown={(event) => toggleRowFromKeyboard(event, row)}
+                      sx={{
+                        cursor: eligibleSlots.length > 0 ? "pointer" : "default",
+                        opacity: eligibleSlots.length === 0 ? 0.48 : 1,
+                        userSelect: "none",
+                        WebkitTapHighlightColor: "transparent",
+                        "& .MuiTableCell-root": { py: 1 },
+                      }}
+                    >
+                      <TableCell padding="checkbox">
+                        <Checkbox
+                          checked={checked}
+                          indeterminate={indeterminate}
+                          disabled={eligibleSlots.length === 0}
+                          onChange={() => toggleRow(row)}
+                          onClick={(event) => event.stopPropagation()}
+                          inputProps={{
+                            "aria-label": `Valitse aikaväli ${formatDayLabel(row.day, today)} ${row.timeLabel}`,
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                        {row.timeLabel}
+                      </TableCell>
+                      <TableCell align="right">
+                        <Tag color={getTotalPriceColor(row.price)} style={{ marginInlineEnd: 0 }}>
+                          {formatPrice(row.price)}
+                        </Tag>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          display="block"
+                          sx={{ fontVariantNumeric: "tabular-nums", mt: 0.25 }}
+                        >
+                          spot {row.spotPrice.toLocaleString("fi-FI", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </Typography>
+                      </TableCell>
+                    </TableRow>,
+                  );
+                  return rows;
+                })
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Paper>
 
       {applyResult && !applyResult.success && (
-        <Box sx={{ mt: 2 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
           {applyResult.devices.map((device) => (
-            <Typography
-              key={device.deviceId}
-              variant="body2"
-              color="text.secondary"
-            >
+            <Typography key={device.deviceId} variant="body2">
               {device.deviceName}:{" "}
               {device.status === "restored"
                 ? "vanha aikataulu palautettu"
@@ -677,182 +853,216 @@ export default function ShellySchedulePage() {
                   : "ei muutettu"}
             </Typography>
           ))}
-        </Box>
+        </Alert>
       )}
+
+      <Paper
+        elevation={6}
+        sx={{
+          position: "sticky",
+          bottom: { xs: 64, sm: 72 },
+          zIndex: 10,
+          display: "flex",
+          alignItems: "center",
+          gap: 1.5,
+          px: 2,
+          py: 1.25,
+          borderRadius: 2,
+          border: "1px solid",
+          borderColor: "divider",
+        }}
+      >
+        <Box sx={{ minWidth: 0, mr: "auto" }}>
+          <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
+            {selectedDeviceIds.length === 0
+              ? "Ei laitteita"
+              : `${selectedDeviceIds.length} ${selectedDeviceIds.length === 1 ? "laite" : "laitetta"}`}
+            {" · "}
+            {selectedIntervals.length === 0
+              ? "ei aikoja"
+              : formatDuration(selectedIntervals.length * SLOT_DURATION_MS)}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" noWrap display="block">
+            {selectedAveragePrice === null
+              ? "Valitse laitteet ja ajat"
+              : `keskihinta ${formatPrice(selectedAveragePrice)}`}
+          </Typography>
+        </Box>
+        <Button
+          variant="contained"
+          onClick={previewReplacement}
+          disabled={!canPreview}
+          sx={{ flexShrink: 0 }}
+        >
+          {previewMutation.isLoading ? "Haetaan..." : "Ajasta"}
+        </Button>
+      </Paper>
 
       <Dialog
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
+        fullScreen={isMobile}
         fullWidth
         maxWidth="sm"
+        aria-labelledby="schedule-confirm-title"
       >
-        <DialogTitle>Vahvista aikataulujen korvaus</DialogTitle>
-        <DialogContent>
+        <DialogTitle
+          id="schedule-confirm-title"
+          sx={{ display: "flex", alignItems: "center", gap: 1, pr: 1.5, py: 1.5 }}
+        >
+          <Box sx={{ mr: "auto" }}>
+            Vahvista ajastus
+            <Typography variant="body2" color="text.secondary">
+              {formatDuration(selectedIntervals.length * SLOT_DURATION_MS)}
+              {selectedAveragePrice !== null && ` · keskihinta ${formatPrice(selectedAveragePrice)}`}
+            </Typography>
+          </Box>
+          <IconButton aria-label="Sulje" onClick={() => setPreviewOpen(false)}>
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
           {preview?.devices.some((device) => !device.canApply) && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
-              Shelly sallii enintään 20 aikataulua laitetta kohden. Valinta
-              ylittää tämän rajan ainakin yhdellä laitteella. Vähennä erillisten
-              aikajaksojen määrää.
+            <Alert severity="error" sx={{ mb: 2 }}>
+              Shelly sallii enintään 20 aikataulua laitetta kohden. Valitse
+              vähemmän erillisiä jaksoja.
             </Alert>
           )}
-          <Typography sx={{ mb: 2 }}>
-            Valittujen laitteiden nykyiset aikataulut poistetaan ja korvataan
-            alla näkyvillä kertaluonteisilla kytkennöillä. Jos luonti
-            epäonnistuu, sovellus yrittää palauttaa aiemmat aikataulut ja
-            releiden tilan.
-          </Typography>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={turnOffImmediately}
-                onChange={(event) =>
-                  setTurnOffImmediately(event.target.checked)
-                }
-              />
-            }
-            label="Kytke releet heti pois päältä"
-          />
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2 }}>
-            Oletuksena releiden nykytila säilyy ensimmäiseen ajastettuun
-            kytkentään asti.
-          </Typography>
-          {selectedIntervals.length > 0 && (
-            <Box sx={{ mb: 2 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
-                Valitut hintajaksot
-              </Typography>
-              <Box sx={{ maxHeight: 180, overflowY: "auto" }}>
-                {selectedIntervals.map((slot) => {
-                  const localTime = slot.time.tz(HELSINKI_TIMEZONE);
-                  const timeLabel =
-                    localTime.format("YYYY-MM-DD") === today
-                      ? localTime.format("HH:mm")
-                      : localTime.format("DD.MM HH:mm");
 
-                  return (
-                    <Box
-                      key={slot.key}
-                      sx={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 1,
-                        py: 0.25,
-                      }}
+          <Typography variant="overline" color="text.secondary" display="block" sx={{ lineHeight: 2 }}>
+            Päällä
+          </Typography>
+          <Box sx={{ mb: 2.5 }}>
+            {selectedRuns.map((run, runIndex) => {
+              const day = getHelsinkiDay(run.start);
+              const startsDay =
+                runIndex === 0 || getHelsinkiDay(selectedRuns[runIndex - 1]!.start) !== day;
+              const runAverage = averagePrice(run.items)!;
+              return (
+                <Box key={run.start}>
+                  {startsDay && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      display="block"
+                      sx={{ fontWeight: 700, mt: runIndex === 0 ? 0 : 1, mb: 0.5 }}
                     >
-                      <Typography variant="body2">{timeLabel}</Typography>
-                      <Tag color={getSpotPriceColor(slot.price)}>
-                        {slot.price.toLocaleString("fi-FI", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })} c/kWh
-                      </Tag>
-                    </Box>
-                  );
-                })}
-              </Box>
-            </Box>
-          )}
-          {preview?.devices[0]?.events.length ? (
-            <Box sx={{ mb: 2 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                Kytkentäajat kaikille valituille laitteille
-              </Typography>
+                      {formatDayLabel(day, today)}
+                    </Typography>
+                  )}
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1,
+                      py: 0.75,
+                      pl: 1.25,
+                      pr: 1,
+                      mb: 0.5,
+                      borderLeft: "4px solid",
+                      borderColor: "success.main",
+                      borderRadius: 1,
+                      bgcolor: "action.hover",
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                      {formatTimeRange(run.start, run.end)}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ mr: "auto" }}>
+                      {formatDuration(run.end - run.start)}
+                    </Typography>
+                    <Tag color={getTotalPriceColor(runAverage)} style={{ marginInlineEnd: 0 }}>
+                      {run.items.length > 1 ? "ka. " : ""}{formatPrice(runAverage)}
+                    </Tag>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Box>
+
+          <Typography variant="overline" color="text.secondary" display="block" sx={{ lineHeight: 2 }}>
+            Laitteet
+          </Typography>
+          <Box sx={{ mb: 2.5 }}>
+            {preview?.devices.map((device) => (
               <Box
-                component="ul"
-                sx={{ maxHeight: 240, overflowY: "auto", pl: 3, mb: 0 }}
+                key={device.deviceId}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  py: 1,
+                  borderBottom: "1px solid",
+                  borderColor: "divider",
+                  "&:last-of-type": { borderBottom: "none" },
+                }}
               >
-                {preview.devices[0].events.map((event) => (
-                  <Typography
-                    component="li"
-                    variant="body2"
-                    key={`${event.time}-${event.switchOn}`}
-                  >
-                    {event.time}: {event.switchOn
-                      ? "Kytke päälle"
-                      : "Kytke pois päältä"}
+                <Box sx={{ minWidth: 0, mr: "auto" }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
+                    {device.deviceName}
                   </Typography>
-                ))}
-              </Box>
-            </Box>
-          ) : null}
-          {preview?.devices.length ? (
-            <Box
-              sx={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 2,
-                mb: 0.5,
-              }}
-            >
-              <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                <DeleteOutlineIcon fontSize="small" color="error" />
-                <Typography variant="caption" color="text.secondary">
-                  Nykyiset aikataulut
-                </Typography>
-              </Box>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                <AddCircleOutlineIcon fontSize="small" color="success" />
-                <Typography variant="caption" color="text.secondary">
-                  Uudet aikataulut
-                </Typography>
-              </Box>
-            </Box>
-          ) : null}
-          {preview?.devices.map((device) => (
-            <Box
-              key={device.deviceId}
-              sx={{
-                display: "flex",
-                flexDirection: { xs: "column", sm: "row" },
-                alignItems: { sm: "baseline" },
-                gap: 0.5,
-                py: 1,
-                borderBottom: "1px solid",
-                borderColor: "divider",
-              }}
-            >
-              <Typography
-                variant="body2"
-                sx={{ fontWeight: 700, color: "primary.main", minWidth: 140 }}
-              >
-                {device.deviceName}
-              </Typography>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-                <Tooltip
-                  title={`Nykyisiä aikatauluja poistetaan: ${device.existingScheduleCount}`}
-                >
-                  <Box
-                    component="span"
-                    aria-label={`Poistetaan ${device.existingScheduleCount} nykyistä aikataulua`}
-                    sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
-                  >
-                    <DeleteOutlineIcon fontSize="small" color="error" />
-                    <Typography variant="body2">
-                      {device.existingScheduleCount}
+                  {!device.canApply && (
+                    <Typography variant="caption" color="error.main" display="block">
+                      Yli 20 aikataulua
                     </Typography>
-                  </Box>
-                </Tooltip>
-                <Tooltip
-                  title={`Uusia aikatauluja luodaan: ${device.replacementScheduleCount}`}
+                  )}
+                </Box>
+                <Box
+                  component="span"
+                  aria-label={`Poistetaan ${device.existingScheduleCount} nykyistä aikataulua`}
+                  sx={{ display: "inline-flex", alignItems: "center", gap: 0.25, color: "text.secondary" }}
                 >
-                  <Box
-                    component="span"
-                    aria-label={`Luodaan ${device.replacementScheduleCount} uutta aikataulua`}
-                    sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
-                  >
-                    <AddCircleOutlineIcon fontSize="small" color="success" />
-                    <Typography variant="body2">
-                      {device.replacementScheduleCount}
-                    </Typography>
-                  </Box>
-                </Tooltip>
+                  <DeleteOutlineIcon fontSize="small" color="error" />
+                  <Typography variant="body2">{device.existingScheduleCount}</Typography>
+                </Box>
+                <Box
+                  component="span"
+                  aria-label={`Luodaan ${device.replacementScheduleCount} uutta aikataulua`}
+                  sx={{ display: "inline-flex", alignItems: "center", gap: 0.25 }}
+                >
+                  <AddCircleOutlineIcon fontSize="small" color="success" />
+                  <Typography variant="body2">{device.replacementScheduleCount}</Typography>
+                </Box>
               </Box>
-            </Box>
-          ))}
+            ))}
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+              Nykyiset aikataulut poistetaan ja tilalle luodaan uudet. Jos luonti
+              epäonnistuu, aiemmat aikataulut ja releiden tila palautetaan.
+            </Typography>
+          </Box>
+
+          <Paper variant="outlined" sx={{ px: 1.5, py: 1, borderRadius: 1 }}>
+            <FormControlLabel
+              sx={{ mr: 0, width: "100%" }}
+              control={
+                <Switch
+                  checked={turnOffImmediately}
+                  onChange={(event) => setTurnOffImmediately(event.target.checked)}
+                />
+              }
+              label="Kytke releet heti pois päältä"
+            />
+            <Typography variant="caption" color="text.secondary" display="block">
+              Muuten releiden nykyinen tila säilyy ensimmäiseen kytkentään asti.
+            </Typography>
+          </Paper>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPreviewOpen(false)}>Peruuta</Button>
+        <DialogActions
+          sx={{
+            px: { xs: 2, sm: 3 },
+            py: 1.5,
+            gap: 1,
+            pb: { xs: "max(12px, env(safe-area-inset-bottom))", sm: 1.5 },
+            "& > :not(style) ~ :not(style)": { ml: 0 },
+          }}
+        >
+          <Button
+            onClick={() => setPreviewOpen(false)}
+            color="inherit"
+            sx={{ flex: { xs: 1, sm: "none" } }}
+          >
+            Peruuta
+          </Button>
           <Button
             color="warning"
             variant="contained"
@@ -861,10 +1071,9 @@ export default function ShellySchedulePage() {
               applyMutation.isLoading ||
               !preview?.devices.every((device) => device.canApply)
             }
+            sx={{ flex: { xs: 2, sm: "none" } }}
           >
-            {applyMutation.isLoading
-              ? "Korvataan..."
-              : "Korvaa aikataulut"}
+            {applyMutation.isLoading ? "Korvataan..." : "Korvaa aikataulut"}
           </Button>
         </DialogActions>
       </Dialog>

@@ -49,3 +49,6 @@ public/sw*
 public/swe-worker*
 
 src/generated/
+
+# Playwright MCP
+.playwright-mcp/

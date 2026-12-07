@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+- `npm run dev` — runs Next.js dev server on port **3010** and the tRPC WebSocket server (`tsx watch src/server/ws-entry.ts`, port `TRPC_WS_PORT`, default 3001) concurrently.
+- `npm run build` — production build (`output: "standalone"`). Set `SKIP_ENV_VALIDATION=true` to build without a full `.env` (as the Dockerfile does).
+- `npm run start` — runs the standalone Next server (`node server.js`) plus the WS server.
+- `npm run lint`; type-check with `npx tsc --noEmit`.
+- Tests use the built-in `node:test` runner via tsx (there is no test script): `npx tsx --test src/utils/cheapestScheduleWindow.test.ts`. Run a single test with `--test-name-pattern "<name>"`.
+- `npm install` runs `prisma generate` (postinstall). The Prisma client is generated into `src/generated/` (gitignored) and imported as `@energyapp/generated/client`.
+
+### Database / migrations (from MIGRATIONS.md)
+
+PostgreSQL via Prisma 7 with the `@prisma/adapter-pg` driver adapter; config in `prisma.config.ts` (reads `DATABASE_URL` via dotenv). Schema changes are typically made in the DB first, then:
+
+1. `npx prisma db pull`
+2. `npx prisma migrate dev --name <name> --create-only`
+3. If Prisma wants to reset the DB, decline; write the migration manually and run `npx prisma migrate resolve --applied <name>`
+4. Production: `npx prisma migrate deploy`
+
+The schema uses Prisma `views` (preview feature); view SQL lives in `prisma/views/public/`, and hand-run SQL (aggregation views, etc.) in `prisma/scripts_manual/`. Many tables (e.g. `day_ahead_prices`, `energies`) are time-series tables, and much of the reporting is done with raw SQL (`ctx.db.$queryRaw`) against these tables/views rather than Prisma model queries.
+
+## Architecture
+
+T3-stack app (Next.js 16 App Router, React 19, tRPC v10, NextAuth v4 with Keycloak, Prisma, Tailwind) for home energy monitoring: spot electricity prices, metered consumption/production (WattiVahti, Datahub), solar (Solarman, Cbase forecast), MELCloud heat pumps, Shelly devices (consumption, notifications, scheduling), Ruuvi sensors, HomeWizard P1 meters, Fingrid grid data, and Tankille fuel prices. UI text is in Finnish. It is an installable PWA (Serwist service worker in `src/app/sw.ts`, served via rewrite `/sw.js` → `/serwist/sw.js`) with Web Push notifications.
+
+- **Path alias**: `@energyapp/*` → `src/*`.
+- **Env**: validated with `@t3-oss/env-nextjs` in `src/env.js`; new env vars must be added to both the schema and `runtimeEnv`.
+- **tRPC**: routers in `src/server/api/routers/`, each must be registered in `src/server/api/root.ts`. Use `protectedProcedure` (from `src/server/api/trpc.ts`) for user data. Server components call tRPC through `src/trpc/server.ts` (`api`); client components use `src/trpc/react.tsx`, which uses a `splitLink`: subscriptions go over WebSocket (`wsLink`), everything else over HTTP batch stream.
+- **Two server processes**: the Next app and a standalone WebSocket server (`src/server/ws.ts`) that serves the same `appRouter` for subscriptions, resolving the NextAuth session from request cookies. The HomeWizard live subscription is fed by Postgres `LISTEN homewizard_measurements_insert` (`src/server/homewizardListener.ts`) re-emitted through an in-process EventEmitter. Docker exposes 3000 (HTTP) and 3001 (WS).
+- **Authorization model**: users get access to data sources through `userAccess` rows linked to `serviceAccess`, typed by the `accessType` enum (`SHELLY`, `RUUVI`, `HOMEWIZARD`, `METERING_POINT`, ...). Routers filter by `ctx.session.user.id` + access type to find which device/metering-point IDs a user may query — follow this pattern for new data-source endpoints.
+- **Route protection**: `src/proxy.ts` (Next 16's replacement for middleware) redirects unauthenticated users for `/productions/*` and `/consumptions/*` only, based on the session cookie.
+- **External integrations**: API clients in `src/server/integration/` (ENTSO-E, Datahub, WattiVahti, Elring, MELCloud, Shelly scheduling) and `src/app/_fingrid/`. Most measurement tables are populated by external collectors; this app mostly reads them, with some on-demand update mutations (e.g. `useUpdateSpotPrices`, `useUpdateDatahub`).
+- **Time-period pages**: data views use ISO-8601-like period segments as route folders (`PT5M`, `PT15M`, `PT1H`, `P1D`, `P1M`, `P1Y`). Each `page.tsx` is a thin wrapper rendering a shared component from `src/app/_components/Pages/` with a `TimePeriod` (and view type) from `src/shared/enums.ts`.
+- **Frontend conventions**: shared components under `src/app/_components/` (grouped by kind: Charts, Descriptions, Forms, Navigation, ...); mutations wrapped as hooks in `src/app/_hooks/mutations/`; client state in zustand stores (`src/app/_stores/`). UI mixes MUI and Ant Design (theme setup in `_components/ThemeRegistry/`); charts use Chart.js and ApexCharts; dates use dayjs with utc/timezone plugins (Europe/Helsinki).
+- **Shared types**: `src/shared/` holds enums, interfaces and constants used by both server and client.
+
+## Deployment
+
+The GitHub Actions workflow (`.github/workflows/ci.yml`, manual dispatch) builds amd64 and arm64 Docker images, pushes a multi-arch manifest to Docker Hub, and creates a GitHub release with a semver tag.

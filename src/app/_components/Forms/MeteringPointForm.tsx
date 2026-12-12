@@ -286,7 +286,7 @@ export default function MeteringPointForm() {
 
                     {isEdit && (
                         <Paper variant="outlined" sx={sectionSx}>
-                            {sectionTitle('Käyttöoikeudet', 'Käyttäjät, jotka näkevät mittapaikan tiedot ja sopimukset.')}
+                            {sectionTitle('Käyttöoikeudet', 'Kotitalouden jäsenet näkevät mittapaikan aina. Tässä voit antaa täydet oikeudet myös muille käyttäjille.')}
                             <Autocomplete
                                 multiple
                                 options={users ?? []}

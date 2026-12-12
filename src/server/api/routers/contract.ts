@@ -13,6 +13,12 @@ import { TRPCError } from "@trpc/server";
 import { Prisma, ruuvi_measurements } from "@energyapp/generated/client";
 import { accountingPointType } from "@energyapp/generated/enums";
 import { findSameDayContract, getContractEndDateUpdates } from "@energyapp/utils/contractChain";
+import {
+  type AccessLevel,
+  assertAccess,
+  findAccessibleSources,
+  getAccessLevel,
+} from "@energyapp/server/authz";
 
 export type DatePickerRange = {
   min?: Dayjs;
@@ -26,32 +32,13 @@ const zodDay = z.custom<Dayjs>(
 const zodTimePeriod = z.nativeEnum(TimePeriod);
 
 const getMeteringPoints = async (ctx: IContext) => {
-  const userAccesses = await ctx.db.userAccess.findMany({
-    where: {
-      userId: ctx.session?.user?.id ?? "",
-      type: "METERING_POINT",
-    },
-    orderBy: {
-      serviceAccess: {
-        accessName: "asc",
-      },
-    },
-    select: {
-      accessId: true,
-      serviceAccess: {
-        select: {
-          accessName: true,
-          customData: true,
-        },
-      },
-    },
-  });
+  const sources = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "METERING_POINT");
 
   const now = new Date();
   const meteringPoints = await ctx.db.meteringPoint.findMany({
     where: {
       metering_point_ean: {
-        in: userAccesses.map((ua) => ua.accessId),
+        in: sources.map((source) => source.accessId),
       },
     },
     include: {
@@ -70,7 +57,7 @@ const getMeteringPoints = async (ctx: IContext) => {
   });
 
   // Keep the access order (by access name).
-  const order = new Map(userAccesses.map((ua, index) => [ua.accessId, index]));
+  const order = new Map(sources.map((source, index) => [source.accessId, index]));
   return meteringPoints
     .map(({ contracts, _count, ...meteringPoint }) => ({
       ...meteringPoint,
@@ -81,25 +68,9 @@ const getMeteringPoints = async (ctx: IContext) => {
 };
 
 const getMeteringPoint = async (ctx: IContext, id: string) => {
-  const meteringPointAccess = await ctx.db.serviceAccess.findFirst({
-    where: {
-      accessId: id,
-      userAccesses: {
-        some: {
-          userId: ctx.session?.user?.id ?? "",
-          type: "METERING_POINT",
-        },
-      },
-    },
-    select: {
-      accessId: true,
-      accessName: true,
-      customData: true,
-    },
-  });
-
-  const meteringPoint = await ctx.db.meteringPoint.findUnique({
-    where: { metering_point_ean: meteringPointAccess?.accessId },
+  const level = await getAccessLevel(ctx.db, ctx.session?.user?.id ?? "", id, "METERING_POINT");
+  const meteringPoint = level && await ctx.db.meteringPoint.findUnique({
+    where: { metering_point_ean: id },
   });
 
   if (!meteringPoint) {
@@ -112,43 +83,15 @@ const getMeteringPoint = async (ctx: IContext, id: string) => {
   return meteringPoint;
 };
 
-const getMeteringPointAccess = async (ctx: IContext, meteringPointId: string) => {
-  const meteringPointAccess = await ctx.db.serviceAccess.findFirst({
-    where: {
-      accessId: meteringPointId,
-      userAccesses: {
-        some: {
-          type: "METERING_POINT",
-        },
-      },
-    },
-    select: { accessId: true, userAccesses: { where: { userId: ctx.session?.user?.id ?? "" } } },
-  });
-
-
-  return meteringPointAccess;
-};
-
-const checkMeteringPointAccess = async (ctx: IContext, meteringPointId: string) => {
-  const meteringPointAccess = await ctx.db.serviceAccess.findFirst({
-    where: {
-      accessId: meteringPointId,
-      userAccesses: {
-        some: {
-          userId: ctx.session?.user?.id ?? "",
-          type: "METERING_POINT",
-        },
-      },
-    },
-    select: { accessId: true },
-  });
-  if (!meteringPointAccess) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "You don't have access to this metering point",
-    });
-  }
-  return meteringPointAccess;
+// Levels (ADR-0001): reading contracts VIEW, editing contracts CONTROL,
+// editing, sharing or deleting the metering point MANAGE.
+const checkMeteringPointAccess = async (
+  ctx: IContext,
+  meteringPointId: string,
+  minLevel: AccessLevel = "VIEW",
+) => {
+  await assertAccess(ctx.db, ctx.session?.user?.id ?? "", meteringPointId, "METERING_POINT", minLevel);
+  return { accessId: meteringPointId };
 };
 
 /**
@@ -186,11 +129,10 @@ export const contractRouter = createTRPCRouter({
     .query(async ({ input, ctx }) => {
       await checkMeteringPointAccess(ctx, input.metering_point_ean);
 
-      const accesses = await ctx.db.userAccess.findMany({
-        where: {
-          accessId: input.metering_point_ean,
-          type: "METERING_POINT",
-        },
+      // Users with a resource grant on the metering point. Household members
+      // have access through their role and are not listed.
+      const accesses = await ctx.db.resourceGrant.findMany({
+        where: { accessId: input.metering_point_ean },
         select: {
           id: true,
           userId: true,
@@ -202,7 +144,6 @@ export const contractRouter = createTRPCRouter({
             },
           },
         },
-        distinct: ["userId"],
         orderBy: [
           { user: { email: "asc" } },
           { createdAt: "asc" },
@@ -250,20 +191,20 @@ export const contractRouter = createTRPCRouter({
       meteringPointEan: z.string().optional(),
     }))
     .query(async ({ input, ctx }) => {
-      const userAccesses = await ctx.db.userAccess.findMany({
-        where: { userId: ctx.session.user.id, type: "METERING_POINT" },
-        select: { accessId: true, serviceAccess: { select: { accessName: true } } },
-        orderBy: { serviceAccess: { accessName: "asc" } },
-      });
+      const sources = await findAccessibleSources(ctx.db, ctx.session.user.id, "METERING_POINT");
+      const accessible = sources.map((source) => ({
+        accessId: source.accessId,
+        serviceAccess: { accessName: source.accessName },
+      }));
       const consumptionPoints = await ctx.db.meteringPoint.findMany({
         where: {
-          metering_point_ean: { in: userAccesses.map((access) => access.accessId) },
+          metering_point_ean: { in: accessible.map((access) => access.accessId) },
           type: accountingPointType.AG01,
         },
         select: { metering_point_ean: true },
       });
       const consumptionEans = new Set(consumptionPoints.map((point) => point.metering_point_ean));
-      const meteringPoints = userAccesses
+      const meteringPoints = accessible
         .filter((access) => consumptionEans.has(access.accessId))
         .map((access) => ({
           ean: access.accessId,
@@ -333,84 +274,70 @@ export const contractRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       const { metering_point_ean, type, street_name, building_number, postal_code, post_office, start_date } = input;
-      // Check if metering point exists
-      const existing = await ctx.db.meteringPoint.findUnique({
-        where: { metering_point_ean },
-      });
+      const userId = ctx.session.user.id;
+      const meteringPointData = {
+        type,
+        street_name,
+        building_number,
+        postal_code,
+        post_office,
+        start_date: start_date ? new Date(start_date) : undefined,
+      };
 
-      // Ensure serviceAccess exists for this metering point
-      await ctx.db.serviceAccess.upsert({
+      const source = await ctx.db.serviceAccess.findUnique({
         where: { accessId: metering_point_ean },
-        update: {
-          accessName: street_name || metering_point_ean,
-          type: 'METERING_POINT',
-        },
-        create: {
-          accessId: metering_point_ean,
-          accessName: street_name || metering_point_ean,
-          type: 'METERING_POINT',
-        },
+        select: { type: true },
       });
 
-      if (existing) {
-        // Permission check
-        const meteringPointAccess = await getMeteringPointAccess(ctx, metering_point_ean);
+      if (source) {
+        // Editing an existing metering point needs MANAGE on it.
+        if (source.type !== "METERING_POINT") {
+          throw new TRPCError({ code: "CONFLICT", message: "Tunniste on jo käytössä" });
+        }
+        await checkMeteringPointAccess(ctx, metering_point_ean, "MANAGE");
 
-        if (!meteringPointAccess) {
-          // Add user access for creator if no access exists (e.g. if serviceAccess was just created)
-          await ctx.db.userAccess.create({
-            data: {
-              accessId: metering_point_ean,
-              type: "METERING_POINT",
-              userId: ctx.session?.user?.id ?? "",
-            },
+        await ctx.db.$transaction(async (tx) => {
+          await tx.serviceAccess.update({
+            where: { accessId: metering_point_ean },
+            data: { accessName: street_name || metering_point_ean },
           });
-        }
-        else {
-          // Ensure user has access to update this metering point
-          const hasAccess = meteringPointAccess.userAccesses.some(ua => ua.userId === ctx.session?.user?.id);
-          if (!hasAccess) {
-            throw new TRPCError({
-              code: "FORBIDDEN",
-              message: "You don't have access to update this metering point",
-            });
-          }
-        }
+          await tx.meteringPoint.upsert({
+            where: { metering_point_ean },
+            update: meteringPointData,
+            create: { metering_point_ean, ...meteringPointData },
+          });
+        });
+        return { success: true };
+      }
 
-        // Update
-        await ctx.db.meteringPoint.update({
-          where: { metering_point_ean },
-          data: {
-            type,
-            street_name,
-            building_number,
-            postal_code,
-            post_office,
-            start_date: start_date ? new Date(start_date) : undefined,
-          },
-        });
-      } else {
-        // Create metering point
-        await ctx.db.meteringPoint.create({
-          data: {
-            metering_point_ean,
-            type,
-            street_name,
-            building_number,
-            postal_code,
-            post_office,
-            start_date: start_date ? new Date(start_date) : undefined,
-          },
-        });
-        // Add user access for creator
-        await ctx.db.userAccess.create({
-          data: {
-            accessId: metering_point_ean,
-            type: "METERING_POINT",
-            userId: ctx.session?.user?.id ?? "",
-          },
+      // A new metering point goes to a household the user owns or administers.
+      const membership = await ctx.db.householdMember.findFirst({
+        where: { userId, role: { in: ["OWNER", "ADMIN"] } },
+        orderBy: { householdId: "asc" },
+        select: { householdId: true },
+      });
+      if (!membership) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Vain kotitalouden omistaja tai ylläpitäjä voi lisätä käyttöpaikan",
         });
       }
+
+      await ctx.db.$transaction(async (tx) => {
+        await tx.serviceAccess.create({
+          data: {
+            accessId: metering_point_ean,
+            accessName: street_name || metering_point_ean,
+            type: "METERING_POINT",
+            householdId: membership.householdId,
+          },
+        });
+        await tx.meteringPoint.upsert({
+          where: { metering_point_ean },
+          update: meteringPointData,
+          create: { metering_point_ean, ...meteringPointData },
+        });
+      });
       return { success: true };
     }),
 
@@ -422,56 +349,50 @@ export const contractRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      await checkMeteringPointAccess(ctx, input.metering_point_ean);
+      await checkMeteringPointAccess(ctx, input.metering_point_ean, "MANAGE");
 
-      const currentUserId = ctx.session?.user?.id ?? "";
-      const targetUserIds = Array.from(new Set([...input.userIds, currentUserId]));
+      const currentUserId = ctx.session.user.id;
+      const existingGrants = await ctx.db.resourceGrant.findMany({
+        where: { accessId: input.metering_point_ean },
+        select: { userId: true },
+      });
+      const existingUserIds = new Set(existingGrants.map((grant) => grant.userId));
+
+      // Users can't lock themselves out: a grant of the current user stays.
+      const targetUserIds = new Set(input.userIds);
+      if (existingUserIds.has(currentUserId)) targetUserIds.add(currentUserId);
 
       const users = await ctx.db.user.findMany({
-        where: {
-          id: { in: targetUserIds },
-        },
+        where: { id: { in: [...targetUserIds] } },
         select: { id: true },
       });
-
-      if (users.length !== targetUserIds.length) {
+      if (users.length !== targetUserIds.size) {
         throw new TRPCError({
           code: "BAD_REQUEST",
           message: "Invalid user selection",
         });
       }
 
-      const existingAccesses = await ctx.db.userAccess.findMany({
-        where: {
-          accessId: input.metering_point_ean,
-          type: "METERING_POINT",
-        },
-        select: { id: true, userId: true },
-      });
-
-      const existingUserIds = new Set(existingAccesses.map((access) => access.userId));
-      const userIdsToAdd = targetUserIds.filter((userId) => !existingUserIds.has(userId));
-      const userIdsToRemove = existingAccesses
-        .map((access) => access.userId)
-        .filter((userId) => !targetUserIds.includes(userId));
+      const userIdsToAdd = [...targetUserIds].filter((userId) => !existingUserIds.has(userId));
+      const userIdsToRemove = [...existingUserIds].filter((userId) => !targetUserIds.has(userId));
 
       await ctx.db.$transaction(async (tx) => {
         if (userIdsToRemove.length > 0) {
-          await tx.userAccess.deleteMany({
+          await tx.resourceGrant.deleteMany({
             where: {
               accessId: input.metering_point_ean,
-              type: "METERING_POINT",
               userId: { in: userIdsToRemove },
             },
           });
         }
 
+        // Sharing a metering point gives full access, as before ADR-0001.
         if (userIdsToAdd.length > 0) {
-          await tx.userAccess.createMany({
+          await tx.resourceGrant.createMany({
             data: userIdsToAdd.map((userId) => ({
               accessId: input.metering_point_ean,
-              type: "METERING_POINT",
               userId,
+              level: "MANAGE" as const,
             })),
           });
         }
@@ -508,7 +429,7 @@ export const contractRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       // Permission check for metering point
-      await checkMeteringPointAccess(ctx, input.metering_point_ean);
+      await checkMeteringPointAccess(ctx, input.metering_point_ean, "CONTROL");
 
       // End dates are derived from the following contract's start, so the
       // client's end_date is ignored.
@@ -548,12 +469,13 @@ export const contractRouter = createTRPCRouter({
       return { success: true };
     }),
 
-  // Delete a metering point (and all contracts, userAccess, etc. by cascade)
+  // Delete a metering point (and its contracts by cascade). Its data source
+  // and grants stay, so the same users can re-create it.
   deleteMeteringPoint: protectedProcedure
     .input(z.object({ metering_point_ean: z.string() }))
     .mutation(async ({ input, ctx }) => {
       // Permission check
-      await checkMeteringPointAccess(ctx, input.metering_point_ean);
+      await checkMeteringPointAccess(ctx, input.metering_point_ean, "MANAGE");
       await ctx.db.meteringPoint.delete({
         where: { metering_point_ean: input.metering_point_ean },
       });
@@ -569,7 +491,7 @@ export const contractRouter = createTRPCRouter({
         where: { id: input.id },
       });
       if (!contract) throw new TRPCError({ code: "NOT_FOUND", message: "Contract not found" });
-      await checkMeteringPointAccess(ctx, contract.metering_point_ean);
+      await checkMeteringPointAccess(ctx, contract.metering_point_ean, "CONTROL");
 
       await ctx.db.$transaction(async (tx) => {
         await tx.contracts.delete({ where: { id: input.id } });

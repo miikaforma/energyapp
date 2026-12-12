@@ -84,6 +84,8 @@ model user {
   accounts      account[]
   sessions      session[]
   accesses      userAccess[]
+  householdMemberships householdMember[]
+  resourceGrants resourceGrant[]
   subscriptions userPushSubscription[]
   shellyGroups  shellyGroup[]
   shellyNotificationPreferences userShellyNotificationPreference[]
@@ -169,10 +171,54 @@ model serviceAccess {
   availableFrom         DateTime?
   availableTo           DateTime?
   customData            Json?
+  householdId           Int
+  restricted            Boolean         @default(false)
+  household             household       @relation(fields: [householdId], references: [id])
   userAccesses          userAccess[]
+  resourceGrants        resourceGrant[]
   shellyGroups          shellyGroup[]
 
   @@index([accessId])
+  @@index([householdId])
+}
+
+/// A tenant: owns data sources (serviceAccess). See docs/adr/0001.
+model household {
+  id              Int               @id @default(autoincrement())
+  name            String
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  members         householdMember[]
+  serviceAccesses serviceAccess[]
+}
+
+model householdMember {
+  id          Int           @id @default(autoincrement())
+  householdId Int
+  userId      String
+  role        householdRole
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  household   household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        user          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([householdId, userId])
+  @@index([userId])
+}
+
+/// Gives one user an access level on one data source, in addition to any membership.
+model resourceGrant {
+  id            Int           @id @default(autoincrement())
+  accessId      String
+  userId        String
+  level         accessLevel
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  serviceAccess serviceAccess @relation(fields: [accessId], references: [accessId], onDelete: Cascade)
+  user          user          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([accessId, userId])
+  @@index([userId])
 }
 
 model shellyGroup {
@@ -573,6 +619,17 @@ model ruuvi_measurements_downsampled_5min {
   @@id([time, mac])
   @@index([mac, time], map: "idx_downsampled_5min_mac_time")
   @@index([time(sort: Desc)])
+}
+
+/// The access rules of ADR-0001; read it through src/server/authz.ts.
+view user_effective_access {
+  userId      String
+  accessId    String
+  type        accessType
+  householdId Int
+  level       accessLevel
+
+  @@unique([userId, accessId])
 }
 
 view average_kwh_price_hour_by_hour {
@@ -1153,6 +1210,20 @@ enum accessType {
   RUUVI
   HOMEWIZARD
   METERING_POINT
+}
+
+enum householdRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+/// Ordered: VIEW < CONTROL < MANAGE.
+enum accessLevel {
+  VIEW
+  CONTROL
+  MANAGE
 }
 
 enum dayAheadState {

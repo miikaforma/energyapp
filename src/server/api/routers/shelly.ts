@@ -23,6 +23,7 @@ import {
 import { env } from "@energyapp/env";
 import axios from "axios";
 import { parseCustomData } from "@energyapp/utils/dbHelpers";
+import { type AccessLevel, assertAccess, findAccessibleSources } from "@energyapp/server/authz";
 import {
   buildShellyScheduleJobs,
   makeShellyScheduleOneShot,
@@ -186,51 +187,23 @@ const getAggregatedDataV3 = (
   `;
 };
 
-const getDevices = async (ctx: IContext) => {
-  const userAccesses = await ctx.db.userAccess.findMany({
-    where: {
-      userId: ctx.session?.user?.id ?? "",
-      type: "SHELLY",
-    },
-    orderBy: {
-      serviceAccess: {
-        accessName: "asc",
-      },
-    },
-    select: {
-      accessId: true,
-      serviceAccess: {
-        select: {
-          accessName: true,
-          customData: true,
-        },
-      },
-    },
-  });
-
-  return userAccesses;
+const getDevices = async (ctx: IContext, minLevel: AccessLevel = "VIEW") => {
+  const devices = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "SHELLY", minLevel);
+  return devices.map((device) => ({
+    accessId: device.accessId,
+    serviceAccess: { accessName: device.accessName, customData: device.customData },
+  }));
 };
 
-const checkDeviceAccess = async (ctx: IContext, deviceId: string) => {
-  const device = await ctx.db.serviceAccess.findFirst({
-    where: {
-      accessId: deviceId,
-      userAccesses: {
-        some: {
-          userId: ctx.session?.user?.id ?? "",
-          type: "SHELLY",
-        },
-      },
-    },
-    select: { accessId: true },
-  });
-  if (!device) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "You don't have access to this device",
-    });
-  }
-  return device;
+const checkDeviceAccess = async (ctx: IContext, deviceId: string, minLevel: AccessLevel = "VIEW") => {
+  await assertAccess(ctx.db, ctx.session?.user?.id ?? "", deviceId, "SHELLY", minLevel);
+  return { accessId: deviceId };
+};
+
+/** Drops the devices of a group that the user can no longer access. */
+const onlyAccessibleDevices = async <T extends { accessId: string }>(ctx: IContext, devices: T[]) => {
+  const accessible = new Set((await getDevices(ctx)).map((device) => device.accessId));
+  return devices.filter((device) => accessible.has(device.accessId));
 };
 
 const checkGroupAccess = async (ctx: IContext, groupKey: string) => {
@@ -482,8 +455,9 @@ const getShellyDeviceInfo = async (ipAddress: string) => {
 const getAuthorizedShellyDevices = async (
   ctx: IContext,
   deviceIds: string[],
+  minLevel: AccessLevel = "VIEW",
 ) => {
-  const devices = await getDevices(ctx);
+  const devices = await getDevices(ctx, minLevel);
   const byId = new Map(devices.map((device) => [device.accessId, device]));
   const selectedDevices = [...new Set(deviceIds)].map((deviceId) => {
     const device = byId.get(deviceId);
@@ -685,7 +659,7 @@ export const shellyRouter = createTRPCRouter({
       return devicesWithLatestData;
     }),
   getScheduleDevices: protectedProcedure.query(async ({ ctx }) => {
-    const devices = await getDevices(ctx);
+    const devices = await getDevices(ctx, "CONTROL");
     return devices.map((device) => ({
       accessId: device.accessId,
       accessName: device.serviceAccess.accessName ?? device.accessId,
@@ -733,7 +707,7 @@ export const shellyRouter = createTRPCRouter({
   previewScheduleReplacement: protectedProcedure
     .input(scheduleInputSchema)
     .mutation(async ({ input, ctx }) => {
-      const devices = await getAuthorizedShellyDevices(ctx, input.deviceIds);
+      const devices = await getAuthorizedShellyDevices(ctx, input.deviceIds, "CONTROL");
       const snapshots = await Promise.all(
         devices.map((device) => getShellyScheduleSnapshot(device)),
       );
@@ -765,7 +739,7 @@ export const shellyRouter = createTRPCRouter({
   applyScheduleReplacement: protectedProcedure
     .input(scheduleInputSchema)
     .mutation(async ({ input, ctx }) => {
-      const devices = await getAuthorizedShellyDevices(ctx, input.deviceIds);
+      const devices = await getAuthorizedShellyDevices(ctx, input.deviceIds, "CONTROL");
       const snapshots = await Promise.all(
         devices.map((device) => getShellyScheduleSnapshot(device)),
       );
@@ -838,7 +812,7 @@ export const shellyRouter = createTRPCRouter({
       }
     }),
   getGroups: protectedProcedure.query(async ({ ctx }) => {
-    const groups = await ctx.db.shellyGroup.findMany({
+    const allGroups = await ctx.db.shellyGroup.findMany({
       where: {
         userId: ctx.session?.user?.id ?? "",
       },
@@ -853,6 +827,9 @@ export const shellyRouter = createTRPCRouter({
       },
     });
 
+    const groups = await Promise.all(
+      allGroups.map(async (group) => ({ ...group, devices: await onlyAccessibleDevices(ctx, group.devices) })),
+    );
     return groups;
   }),
   getGroup: protectedProcedure.input(
@@ -873,7 +850,8 @@ export const shellyRouter = createTRPCRouter({
       },
     });
 
-    return group;
+    if (!group) return group;
+    return { ...group, devices: await onlyAccessibleDevices(ctx, group.devices) };
   }),
   getGroupNotificationPreferences: protectedProcedure
     .input(
@@ -1043,7 +1021,7 @@ export const shellyRouter = createTRPCRouter({
           });
         }
 
-        deviceIds = group.devices.map((device) => device.accessId);
+        deviceIds = (await onlyAccessibleDevices(ctx, group.devices)).map((device) => device.accessId);
         title = group.name ?? "Unknown group";
       }
 
@@ -1076,6 +1054,10 @@ export const shellyRouter = createTRPCRouter({
       })
     )
     .mutation(async ({ input, ctx }) => {
+      for (const accessId of new Set(input.deviceAccessIds)) {
+        await checkDeviceAccess(ctx, accessId);
+      }
+
       // Check if group exists
       const existingGroup = await ctx.db.shellyGroup.findUnique({
         where: { groupKey_userId: { groupKey: input.groupKey ?? "", userId: ctx.session?.user?.id ?? "" } },
@@ -1236,7 +1218,7 @@ export const shellyRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      await checkDeviceAccess(ctx, input.deviceId);
+      await checkDeviceAccess(ctx, input.deviceId, "CONTROL");
 
       const userId = ctx.session?.user?.id ?? "";
       const updatedAt = new Date();
@@ -1332,7 +1314,8 @@ export const shellyRouter = createTRPCRouter({
       // Permission check
       switch (input.viewType) {
         case ShellyViewType.DEVICE:
-          await checkDeviceAccess(ctx, input.accessKey);
+          // The image is shared, like the device's name
+          await checkDeviceAccess(ctx, input.accessKey, "MANAGE");
           break;
         case ShellyViewType.GROUP:
           await checkGroupAccess(ctx, input.accessKey);

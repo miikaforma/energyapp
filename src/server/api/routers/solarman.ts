@@ -17,6 +17,7 @@ import {
   type SolarmanLatestProduction,
 } from "@energyapp/shared/interfaces";
 // import { TRPCError } from "@trpc/server";
+import { listAccessible } from "@energyapp/server/authz";
 
 const zodDay = z.custom<Dayjs>(
   (val: unknown) => dayjs(val as string).isValid(),
@@ -24,12 +25,18 @@ const zodDay = z.custom<Dayjs>(
 );
 const zodTimePeriod = z.nativeEnum(TimePeriod);
 
-// TODO: Add actual permission checks, now only checks for login
+// SOLARMAN data sources are plants: their accessId is the plant_id.
+const accessiblePlantIds = async (ctx: IContext): Promise<number[]> =>
+  (await listAccessible(ctx.db, ctx.session?.user?.id ?? "", "SOLARMAN"))
+    .map(Number)
+    .filter(Number.isInteger);
+
 export const solarmanRouter = createTRPCRouter({
   getLatest: protectedProcedure.query(
     async ({ ctx }): Promise<SolarmanLatestProduction | null> => {
       return await ctx.db.solarman_inverter_data
         .findFirst({
+          where: { plant_id: { in: await accessiblePlantIds(ctx) } },
           orderBy: { time: "desc" },
         })
         .then((production: solarman_inverter_data | null) => {
@@ -167,10 +174,10 @@ const getProductionsByTimePeriod = async (
   }
 
   // Build the query with GROUP BY and ORDER BY on time, plant_id, device_id, and time filter
-  let query = `SELECT time_bucket('${timeBucket}', "time") AS time, plant_id, device_id, sum(production) AS production FROM solarman_production_15m_live WHERE time >= $1`;
-  const params: any[] = [startTime];
+  let query = `SELECT time_bucket('${timeBucket}', "time") AS time, plant_id, device_id, sum(production) AS production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  const params: unknown[] = [await accessiblePlantIds(ctx), startTime];
   if (endTime) {
-    query += " AND time <= $2";
+    query += " AND time <= $3";
     params.push(endTime);
   }
   query += ` GROUP BY 1,2,3 ORDER BY 1,2,3`;
@@ -229,12 +236,12 @@ const get15MinuteProductionSummary = async (
   startTime: Date,
   endTime?: Date,
 ): Promise<SolarmanProductionSummary | null> => {
-  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  let bestQuery = `SELECT time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  const params: Date[] = [startTime];
+  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  let bestQuery = `SELECT time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  const params: unknown[] = [await accessiblePlantIds(ctx), startTime];
   if (endTime) {
-    totalQuery += " AND time <= $2";
-    bestQuery += " AND time <= $2";
+    totalQuery += " AND time <= $3";
+    bestQuery += " AND time <= $3";
     params.push(endTime);
   }
   totalQuery += " GROUP BY 2, 3";
@@ -260,12 +267,12 @@ const getHourlyProductionSummary = async (
   startTime: Date,
   endTime?: Date,
 ): Promise<SolarmanProductionSummary | null> => {
-  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  let bestQuery = `SELECT time_bucket('1 hour', "time") as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  const params: Date[] = [startTime];
+  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  let bestQuery = `SELECT time_bucket('1 hour', "time") as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  const params: unknown[] = [await accessiblePlantIds(ctx), startTime];
   if (endTime) {
-    totalQuery += " AND time <= $2";
-    bestQuery += " AND time <= $2";
+    totalQuery += " AND time <= $3";
+    bestQuery += " AND time <= $3";
     params.push(endTime);
   }
   totalQuery += " GROUP BY 2, 3";
@@ -291,12 +298,12 @@ const getDailyProductionSummary = async (
   startTime: Date,
   endTime?: Date,
 ): Promise<SolarmanProductionSummary | null> => {
-  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  let bestQuery = `SELECT time_bucket('1 day', "time") as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  const params: Date[] = [startTime];
+  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  let bestQuery = `SELECT time_bucket('1 day', "time") as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  const params: unknown[] = [await accessiblePlantIds(ctx), startTime];
   if (endTime) {
-    totalQuery += " AND time <= $2";
-    bestQuery += " AND time <= $2";
+    totalQuery += " AND time <= $3";
+    bestQuery += " AND time <= $3";
     params.push(endTime);
   }
   totalQuery += " GROUP BY 2, 3";
@@ -322,12 +329,12 @@ const getMonthlyProductionSummary = async (
   startTime: Date,
   endTime?: Date,
 ): Promise<SolarmanProductionSummary | null> => {
-  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  let bestQuery = `SELECT time_bucket('1 month', "time") as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  const params: Date[] = [startTime];
+  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  let bestQuery = `SELECT time_bucket('1 month', "time") as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  const params: unknown[] = [await accessiblePlantIds(ctx), startTime];
   if (endTime) {
-    totalQuery += " AND time <= $2";
-    bestQuery += " AND time <= $2";
+    totalQuery += " AND time <= $3";
+    bestQuery += " AND time <= $3";
     params.push(endTime);
   }
   totalQuery += " GROUP BY 2, 3";
@@ -353,12 +360,12 @@ const getYearlyProductionSummary = async (
   startTime: Date,
   endTime?: Date,
 ): Promise<SolarmanProductionSummary | null> => {
-  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  let bestQuery = `SELECT time_bucket('1 year', "time") as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE time >= $1`;
-  const params: Date[] = [startTime];
+  let totalQuery = `SELECT MIN(time) as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  let bestQuery = `SELECT time_bucket('1 year', "time") as time, plant_id, device_id, SUM(production) as production FROM solarman_production_15m_live WHERE plant_id = ANY($1::int[]) AND time >= $2`;
+  const params: unknown[] = [await accessiblePlantIds(ctx), startTime];
   if (endTime) {
-    totalQuery += " AND time <= $2";
-    bestQuery += " AND time <= $2";
+    totalQuery += " AND time <= $3";
+    bestQuery += " AND time <= $3";
     params.push(endTime);
   }
   totalQuery += " GROUP BY 2, 3";

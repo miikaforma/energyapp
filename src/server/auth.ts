@@ -57,10 +57,6 @@ const CustomPrismaAdapter: Adapter = {
   },
 };
 
-const decode = function (token: string) {
-  return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64').toString())
-}
-
 /**
  * Options for NextAuth.js used to configure adapters, providers, callbacks, etc.
  *
@@ -111,9 +107,6 @@ export const authOptions: NextAuthOptions = {
             refresh_expires_in: Number(account.refresh_expires_in),
           },
         });
-
-        // Update accesses from attributes to database
-        await updateUserAccesses(user.id, account.access_token);
       }
     },
   },
@@ -203,73 +196,3 @@ export const getSessionFromHeaders = async (
     expires: dbSession.expires.toISOString(),
   };
 };
-
-const updateUserAccesses = async (userId: string, token?: string) => {
-  if (!token) { return; }
-
-  const decoded = decode(token);
-  // console.log('decoded', decoded);
-
-  const accessIds = decoded['access-id'];
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-explicit-any
-  const accessIdSet = new Set(accessIds.map((accessId: any) => `${accessId.id}-${accessId.type}`));
-
-  // Fetch all userAccess rows for the user
-  const userAccesses = await db.userAccess.findMany({
-    where: {
-      userId,
-    },
-  });
-
-  // Delete the userAccess rows that are not in accessIds
-  for (const userAccess of userAccesses) {
-    if (userAccess.type === 'METERING_POINT') {
-      continue;
-    }
-
-    if (!accessIdSet.has(`${userAccess.accessId}-${userAccess.type}`)) {
-      await db.userAccess.delete({
-        where: {
-          id: userAccess.id,
-        },
-      });
-    }
-  }
-
-  // Create the userAccess rows that are in accessIds but not in the database
-  for (const accessId of accessIds) {
-    const id = accessId.id;
-    const type = accessId.type;
-
-    // Check if the serviceAccess exists
-    const serviceAccessExists = await db.serviceAccess.findUnique({
-      where: {
-        accessId: id,
-      },
-    });
-
-    // Skip if serviceAccess doesn't exist (it hasn't been set up yet)
-    if (!serviceAccessExists) {
-      console.warn(`Service access with id ${id} not found, skipping userAccess creation`);
-      continue;
-    }
-
-    const access = await db.userAccess.findFirst({
-      where: {
-        accessId: id,
-        userId,
-        type: type,
-      },
-    });
-
-    if (!access) {
-      await db.userAccess.create({
-        data: {
-          accessId: id,
-          userId,
-          type: type,
-        },
-      });
-    }
-  }
-}

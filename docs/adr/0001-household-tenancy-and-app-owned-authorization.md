@@ -27,7 +27,8 @@ Problems:
 
 - **Household** is the tenant. Every **data source** (`serviceAccess` row, metering points included) belongs to exactly one household (`serviceAccess.householdId`, required).
 - **Household member**: a user's membership with a **household role**: `OWNER`, `ADMIN`, `MEMBER` or `VIEWER`. A user can belong to several households.
-- **Access levels**, in order: `VIEW` (read measurements) < `CONTROL` (change Shelly schedules, set own notification preferences) < `MANAGE` (edit name/credentials, share, move, remove).
+- **Access levels**, in order: `VIEW` (read measurements) < `CONTROL` (change Shelly schedules, set own notification preferences) < `MANAGE` (edit name/credentials/device image, share, move, remove).
+- Metering points: reading contracts needs `VIEW`, editing contracts `CONTROL`, editing, sharing or deleting the metering point `MANAGE`. Only a household `OWNER`/`ADMIN` can create one, and it goes to their household. Sharing a metering point in its form creates `MANAGE` grants.
 - Role → level: `OWNER`/`ADMIN` → `MANAGE`, `MEMBER` → `CONTROL`, `VIEWER` → `VIEW`. Only an `OWNER` can delete the household or change other members' roles.
 - **Resource grant**: (data source, user, level). Grants only *add* access, either to users outside the household or above a member's role level. There are no deny rules.
 - **Restricted** data source (`serviceAccess.restricted`): only the household's `OWNER`/`ADMIN` and users with a resource grant can access it.
@@ -56,7 +57,7 @@ Problems:
 ### Migration
 
 1. Create one household that owns every existing `serviceAccess`, with the current maintainer as `OWNER`.
-2. Turn every other user's existing `userAccess` rows into resource grants at `CONTROL`, so nobody gains or loses access.
+2. Turn every other user's existing `userAccess` rows into resource grants at `CONTROL` (`MANAGE` for metering points, which anyone with access could already edit, share and delete), so nobody gains or loses access. The owner is added with `prisma/scripts_manual/household_owner.sql`.
 3. Remove the `access-id` sync. Data sources that belong to another home (e.g. one MELCloud) are moved afterwards with the move action.
 
 ### Delivery

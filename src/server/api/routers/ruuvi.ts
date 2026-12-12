@@ -15,6 +15,7 @@ import { Prisma, ruuvi_measurements } from "@energyapp/generated/client";
 import axios from "axios";
 import { env } from "@energyapp/env";
 import { parseCustomData } from "@energyapp/utils/dbHelpers";
+import { type AccessLevel, assertAccess, findAccessibleSources, getAccessLevel } from "@energyapp/server/authz";
 
 export type DatePickerRange = {
   min?: Dayjs;
@@ -28,49 +29,16 @@ const zodDay = z.custom<Dayjs>(
 const zodTimePeriod = z.nativeEnum(TimePeriod);
 
 const getDevices = async (ctx: IContext) => {
-  const userAccesses = await ctx.db.userAccess.findMany({
-    where: {
-      userId: ctx.session?.user?.id ?? "",
-      type: "RUUVI",
-    },
-    orderBy: {
-      serviceAccess: {
-        accessName: "asc",
-      },
-    },
-    select: {
-      accessId: true,
-      serviceAccess: {
-        select: {
-          accessName: true,
-          customData: true,
-        },
-      },
-    },
-  });
-  return userAccesses;
+  const devices = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "RUUVI");
+  return devices.map((device) => ({
+    accessId: device.accessId,
+    serviceAccess: { accessName: device.accessName, customData: device.customData },
+  }));
 };
 
-const checkDeviceAccess = async (ctx: IContext, deviceId: string) => {
-  const device = await ctx.db.serviceAccess.findFirst({
-    where: {
-      accessId: deviceId,
-      userAccesses: {
-        some: {
-          userId: ctx.session?.user?.id ?? "",
-          type: "RUUVI",
-        },
-      },
-    },
-    select: { accessId: true },
-  });
-  if (!device) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "You don't have access to this device",
-    });
-  }
-  return device;
+const checkDeviceAccess = async (ctx: IContext, deviceId: string, minLevel: AccessLevel = "VIEW") => {
+  await assertAccess(ctx.db, ctx.session?.user?.id ?? "", deviceId, "RUUVI", minLevel);
+  return { accessId: deviceId };
 };
 
 export const ruuviRouter = createTRPCRouter({
@@ -114,16 +82,9 @@ export const ruuviRouter = createTRPCRouter({
   getDevice: protectedProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ input, ctx }) => {
-      const device = await ctx.db.serviceAccess.findFirst({
-        where: {
-          accessId: input.id,
-          userAccesses: {
-            some: {
-              userId: ctx.session?.user?.id ?? "",
-              type: "RUUVI",
-            },
-          },
-        },
+      const level = await getAccessLevel(ctx.db, ctx.session?.user?.id ?? "", input.id, "RUUVI");
+      const device = level && await ctx.db.serviceAccess.findFirst({
+        where: { accessId: input.id },
         select: {
           accessId: true,
           accessName: true,
@@ -336,8 +297,8 @@ export const ruuviRouter = createTRPCRouter({
       })
     )
     .mutation(async ({ input, ctx }) => {
-      // Permission check
-      await checkDeviceAccess(ctx, input.deviceId);
+      // Permission check: the image is shared, like the device's name
+      await checkDeviceAccess(ctx, input.deviceId, "MANAGE");
 
       // Upload image to Cloudinary with Basic Auth, overwrite previous image
       const cloudinaryUrl = `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/image/upload`;

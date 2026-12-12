@@ -15,6 +15,7 @@ import {
 import { Prisma } from "@energyapp/generated/client";
 import dayjs, { type Dayjs } from "dayjs";
 import { type DatePickerRange } from "./spotPrice";
+import { assertAccess, findAccessibleSources } from "@energyapp/server/authz";
 
 const zodDay = z.custom<Dayjs>((val: unknown) => dayjs(val as string).isValid(), 'Invalid date');
 const zodTimePeriod = z.nativeEnum(TimePeriod);
@@ -31,50 +32,18 @@ const getInput = z.object({
 // ---------------------------------------------------------------------------
 
 const getFirstDevice = async (ctx: IContext) => {
-  const userAccess = await ctx.db.userAccess.findFirst({
-    where: {
-      userId: ctx.session?.user?.id ?? "",
-      type: "HOMEWIZARD",
-    },
-    orderBy: {
-      serviceAccess: {
-        accessName: "asc",
-      },
-    },
-    select: {
-      accessId: true,
-      serviceAccess: {
-        select: {
-          accessName: true,
-          customData: true,
-        },
-      },
-    },
-  });
+  const [device] = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "HOMEWIZARD");
+  if (!device) return null;
 
-  return userAccess;
+  return {
+    accessId: device.accessId,
+    serviceAccess: { accessName: device.accessName, customData: device.customData },
+  };
 };
 
 const checkDeviceAccess = async (ctx: IContext, deviceId: string) => {
-  const device = await ctx.db.serviceAccess.findFirst({
-    where: {
-      accessId: deviceId,
-      userAccesses: {
-        some: {
-          userId: ctx.session?.user?.id ?? "",
-          type: "HOMEWIZARD",
-        },
-      },
-    },
-    select: { accessId: true },
-  });
-  if (!device) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "You don't have access to this device",
-    });
-  }
-  return device;
+  await assertAccess(ctx.db, ctx.session?.user?.id ?? "", deviceId, "HOMEWIZARD");
+  return { accessId: deviceId };
 };
 
 export const homewizardRouter = createTRPCRouter({

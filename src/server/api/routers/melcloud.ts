@@ -9,7 +9,8 @@ import {
 } from "@energyapp/server/api/trpc";
 import { TRPCError } from "@trpc/server";
 import { info } from "console";
-import { type IContext, type IUserAccess, type IUserAccessResponse } from "@energyapp/shared/interfaces";
+import { type IContext, type IUserAccessResponse } from "@energyapp/shared/interfaces";
+import { assertAccess, findAccessibleSources } from "@energyapp/server/authz";
 
 const zodDay = z.custom<Dayjs>((val: unknown) => dayjs(val as string).isValid(), 'Invalid date');
 
@@ -21,52 +22,20 @@ async function hasDeviceAccess(ctx: IContext, deviceId: string) {
     });
   }
 
-  const access = await ctx.db.userAccess.findFirst({
-    where: {
-      accessId: deviceId,
-      userId: ctx.session.user.id,
-      type: 'MELCLOUD',
-    },
-    select: {
-      accessId: true,
-    }
-  })
-
-  if (!access) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: 'Forbidden',
-    });
-  }
+  await assertAccess(ctx.db, ctx.session.user.id, deviceId, 'MELCLOUD');
 }
 
 export const melcloudRouter = createTRPCRouter({
   getDevices: protectedProcedure
     .query(async ({ input, ctx }) => {
-      const userAccesses = await ctx.db.userAccess.findMany({
-        where: {
-          userId: ctx.session.user.id,
-          type: 'MELCLOUD',
-        },
-        select: {
-          accessId: true,
-          serviceAccess: {
-            select: {
-              accessName: true,
-              availableFrom: true,
-              availableTo: true,
-            },
-          },
-        },
-      })  as unknown as IUserAccess[];
+      const devices = await findAccessibleSources(ctx.db, ctx.session.user.id, 'MELCLOUD');
 
-      // Map over userAccesses and restructure each object
-      return userAccesses.map(userAccess => ({
-        accessId: userAccess.accessId,
-        accessName: userAccess.serviceAccess.accessName,
-        availableFrom: userAccess.serviceAccess.availableFrom,
-        availableTo: userAccess.serviceAccess.availableTo,
-      } as IUserAccessResponse));
+      return devices.map(device => ({
+        accessId: device.accessId,
+        accessName: device.accessName,
+        availableFrom: device.availableFrom,
+        availableTo: device.availableTo,
+      } as unknown as IUserAccessResponse));
     }),
   getConsumptions: protectedProcedure
     .input(z.object({ deviceId: z.string(), startTime: zodDay, endTime: zodDay }))

@@ -40,3 +40,17 @@ T3-stack app (Next.js 16 App Router, React 19, tRPC v10, NextAuth v4 with Keyclo
 ## Deployment
 
 The GitHub Actions workflow (`.github/workflows/ci.yml`, manual dispatch) builds amd64 and arm64 Docker images, pushes a multi-arch manifest to Docker Hub, and creates a GitHub release with a semver tag.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues (`miikaforma/energyapp`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default canonical labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

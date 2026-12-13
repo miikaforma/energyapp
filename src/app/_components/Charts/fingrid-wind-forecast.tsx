@@ -18,7 +18,7 @@ import {
 } from 'chart.js';
 import 'chartjs-adapter-dayjs-4/dist/chartjs-adapter-dayjs-4.esm';
 import annotationPlugin from 'chartjs-plugin-annotation';
-// import { formatNumberToFI } from "@energyapp/utils/wattivahtiHelpers";
+// import { formatNumberToFI } from "@energyapp/utils/numberFormat";
 import { Col, Row, Statistic } from "antd";
 import WindPowerIcon from '@mui/icons-material/WindPower';
 import AirIcon from '@mui/icons-material/Air';

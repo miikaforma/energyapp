@@ -41,7 +41,6 @@ export const env = createEnv({
     MELCLOUD_SYNC: z.enum(["on", "off"]).default("on"),
 
     ENTSOE_ENDPOINT: z.string().url(),
-    WATTIVAHTI_ENDPOINT: z.string().url(),
 
     VAPID_PUBLIC_KEY: z.string(),
     VAPID_PRIVATE_KEY: z.string(),
@@ -78,7 +77,6 @@ export const env = createEnv({
     CREDENTIALS_KEY: process.env.CREDENTIALS_KEY,
     MELCLOUD_SYNC: process.env.MELCLOUD_SYNC,
     ENTSOE_ENDPOINT: process.env.ENTSOE_ENDPOINT,
-    WATTIVAHTI_ENDPOINT: process.env.WATTIVAHTI_ENDPOINT,
     VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
     VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
     CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,

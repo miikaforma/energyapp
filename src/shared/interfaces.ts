@@ -66,17 +66,19 @@ export interface IUserAccessResponse {
     accessName: string
     availableFrom?: Dayjs
     availableTo?: Dayjs
+    /** AG01 (consumption) or AG02 (production) for metering points. */
+    meteringPointType?: string
 }
 
-// Wattivahti consumptions
-export interface IWattiVahtiConsumptionResponse {
+// Datahub consumptions
+export interface IDatahubConsumptionResponse {
     timePeriod: TimePeriod;
-    summary: IWattiVahtiConsumption;
-    consumptions: IWattiVahtiConsumption[];
-    consumptionEffect: IWattiVahtiConsumptionEffectResponse;
+    summary: IDatahubConsumption;
+    consumptions: IDatahubConsumption[];
+    consumptionEffect: IDatahubConsumptionEffectResponse;
 }
 
-export interface IWattiVahtiConsumption {
+export interface IDatahubConsumption {
     time: Dayjs;
     metering_point_code: string;
     measure_type: number;
@@ -118,26 +120,26 @@ export interface IWattiVahtiConsumption {
     price_spot_no_margin: number;
 }
 
-export interface IWattiVahtiConsumptionEffect {
+export interface IDatahubConsumptionEffect {
     energyConsumption: number;
     energyFeeSpotNoMargin: number;
     spotPriceWithTax: number;
     consumptionEffect: number;
 }
 
-export interface IWattiVahtiConsumptionEffectResponse {
-    wholePeriod: IWattiVahtiConsumptionEffect | null;
-    hybridPeriod: IWattiVahtiConsumptionEffect | null;
+export interface IDatahubConsumptionEffectResponse {
+    wholePeriod: IDatahubConsumptionEffect | null;
+    hybridPeriod: IDatahubConsumptionEffect | null;
 }
 
-// Wattivahti productions
-export interface IWattiVahtiProductionResponse {
+// Datahub productions
+export interface IDatahubProductionResponse {
     timePeriod: TimePeriod;
-    summary: IWattiVahtiProduction;
-    productions: IWattiVahtiProduction[];
+    summary: IDatahubProduction;
+    productions: IDatahubProduction[];
 }
 
-export interface IWattiVahtiProduction {
+export interface IDatahubProduction {
     time: Dayjs;
     metering_point_code: string;
     measure_type: number;

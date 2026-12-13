@@ -2,7 +2,7 @@ import { accessRouter } from "@energyapp/server/api/routers/access";
 import { createTRPCRouter } from "@energyapp/server/api/trpc";
 import { spotPriceRouter } from "@energyapp/server/api/routers/spotPrice";
 import { melcloudRouter } from "@energyapp/server/api/routers/melcloud";
-import { wattivahtiRouter } from "@energyapp/server/api/routers/wattivahti";
+import { datahubRouter } from "@energyapp/server/api/routers/datahub";
 import { homewizardRouter } from "@energyapp/server/api/routers/homewizard";
 import { cbaseRouter } from "@energyapp/server/api/routers/cbase";
 import { solarmanRouter } from "@energyapp/server/api/routers/solarman";
@@ -25,7 +25,7 @@ export const appRouter = createTRPCRouter({
   access: accessRouter,
   spotPrice: spotPriceRouter,
   melCloud: melcloudRouter,
-  wattivahti: wattivahtiRouter,
+  datahub: datahubRouter,
   cbase: cbaseRouter,
   solarman: solarmanRouter,
   fingrid: fingridRouter,

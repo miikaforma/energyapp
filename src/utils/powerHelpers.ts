@@ -1,5 +1,5 @@
 import { isValueDefined } from "./valueHelpers";
-import { formatNumberToFI } from "./wattivahtiHelpers";
+import { formatNumberToFI } from "./numberFormat";
 
 export const kwhOrWattsString = (value?: number | null) => {
   if (!isValueDefined(value)) {

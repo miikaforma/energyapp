@@ -1,6 +1,6 @@
 import type { PriceHistory } from "@energyapp/server/api/routers/tankille";
 import { getWeeklyData } from "@energyapp/utils/tankilleHelpers";
-import { formatNumberToFI } from "@energyapp/utils/wattivahtiHelpers";
+import { formatNumberToFI } from "@energyapp/utils/numberFormat";
 import { Table } from "antd";
 
 export default function TankillePriceTable({

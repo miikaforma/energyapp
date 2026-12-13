@@ -6,6 +6,7 @@ import {
   type contracts,
 } from "@energyapp/generated/client";
 import { TimePeriod } from "@energyapp/shared/enums";
+import { meteringPointCode as toMeteringPointCode } from "@energyapp/utils/meteringPointCode";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 
@@ -142,15 +143,7 @@ export const recalculateWithContract = async ({
     const data: energies[] = [];
     let missingContract = 0;
     for (const observation of observations) {
-      // observation.metering_point_ean is GSRN ID: 64YYYYYYY VVVVVVVV T
-      // 64YYYYYYY = GS1 company ID (9 digits)
-      // VVVVVVVV = Service reference number (8 digits)
-      // T = check digit that is calculated from the preceding digits with the modulus 10 method
-
-      // Take only the Service reference number (8 digits) from the metering point code because WattiVahti used those as metering point codes
-      const meteringPointCode = parseInt(
-        observation.metering_point_ean.slice(-9, -1),
-      ).toString();
+      const meteringPointCode = toMeteringPointCode(observation.metering_point_ean);
 
       // Find the contract that matches the observation (end_date can be null so make sure there's only one match), crash if multiple matches
       const contract = contracts.find(

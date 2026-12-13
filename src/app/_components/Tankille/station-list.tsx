@@ -14,7 +14,7 @@ import { Col, Descriptions, Row, Tooltip } from "antd";
 import type { DescriptionsProps } from "antd";
 import { displayFuelType } from "@energyapp/utils/valueHelpers";
 import LocalGasStationIcon from "@mui/icons-material/LocalGasStation";
-import { formatNumberToFI } from "@energyapp/utils/wattivahtiHelpers";
+import { formatNumberToFI } from "@energyapp/utils/numberFormat";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import EuroIcon from "@mui/icons-material/Euro";
 import RelativeTime from "../Helpers/relative-time";

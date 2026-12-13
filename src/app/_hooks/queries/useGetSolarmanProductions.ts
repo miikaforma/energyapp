@@ -61,7 +61,7 @@ const useGetSolarmanProductions = ({
 const prefetchSolarmanProductions = ({ utils, timePeriod, startTime, endTime, singlePrefetch = false }: PrefetchSolarmanProductions) => {
   console.log('Prefetching solarman productions', { timePeriod, startTime, endTime, singlePrefetch });
   if (singlePrefetch) {
-      void utils.wattivahti.getProductions.prefetch({
+      void utils.datahub.getProductions.prefetch({
           timePeriod: timePeriod,
           startTime: startTime,
           endTime: endTime,

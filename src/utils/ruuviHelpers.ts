@@ -1,5 +1,5 @@
 import type { Prisma } from "@energyapp/generated/client";
-import { formatNumberToFI } from "./wattivahtiHelpers";
+import { formatNumberToFI } from "./numberFormat";
 import { ruuvi_measurements, ruuvi_measurements_downsampled_15min, ruuvi_measurements_downsampled_5min } from "@energyapp/generated/client";
 import { TimePeriod } from "@energyapp/shared/enums";
 import dayjs from "dayjs";

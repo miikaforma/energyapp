@@ -27,7 +27,7 @@ import RelativeTime from "@energyapp/app/_components/Helpers/relative-time";
 import { type Dayjs } from "dayjs";
 import { TimePeriod } from "@energyapp/shared/enums";
 import { dateToShortSpotTimeString } from "@energyapp/utils/timeHelpers";
-import { formatNumberToFI } from "@energyapp/utils/wattivahtiHelpers";
+import { formatNumberToFI } from "@energyapp/utils/numberFormat";
 import { type IUserAccessResponse } from "@energyapp/shared/interfaces";
 import useGetRuuviDevicesWithInfo from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviDevicesWithInfo";
 import { type homewizard_measurements } from "@energyapp/generated/client";

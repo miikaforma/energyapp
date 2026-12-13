@@ -14,6 +14,7 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { type Session } from "next-auth";
 import { type IUserAccessResponse } from "@energyapp/shared/interfaces";
+import { hasConsumptionMeteringPoint, hasProductionMeteringPoint } from "@energyapp/shared/accessChecks";
 
 export default function BottomNav({
   children,
@@ -37,18 +38,14 @@ export default function BottomNav({
   const hasMelcloud = userAccesses.some(
     (access: { type: string }) => access.type === "MELCLOUD",
   );
-  const hasWattivahtiConsumption = userAccesses.some(
-    (access: { type: string }) => access.type === "WATTIVAHTI_CONSUMPTION",
-  );
-  const hasWattivahtiProduction = userAccesses.some(
-    (access: { type: string }) => access.type === "WATTIVAHTI_PRODUCTION",
-  );
+  const hasDatahubConsumption = hasConsumptionMeteringPoint(userAccesses);
+  const hasDatahubProduction = hasProductionMeteringPoint(userAccesses);
   const hasSolarman = userAccesses.some(
     (access: { type: string }) => access.type === "SOLARMAN",
   );
 
-  const showConsumption = hasMelcloud || hasWattivahtiConsumption;
-  const showProduction = hasSolarman || hasWattivahtiProduction;
+  const showConsumption = hasMelcloud || hasDatahubConsumption;
+  const showProduction = hasSolarman || hasDatahubProduction;
 
   return (
     <Box sx={{ pb: 7, pt: 0 }}>

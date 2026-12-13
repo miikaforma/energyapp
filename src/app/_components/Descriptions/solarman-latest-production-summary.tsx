@@ -1,6 +1,6 @@
 import { Descriptions, Tag } from "antd";
 import { type SolarmanLatestProduction } from "@energyapp/shared/interfaces";
-import { formatNumberToFI } from "@energyapp/utils/wattivahtiHelpers";
+import { formatNumberToFI } from "@energyapp/utils/numberFormat";
 import { useMediaQuery } from "@mui/material";
 import RelativeTime from "@energyapp/app/_components/Helpers/relative-time";
 import dayjs, { type Dayjs } from "dayjs";

@@ -1,6 +1,6 @@
 import { Descriptions, Tag } from "antd";
 import { type SolarmanProductionSummary } from "@energyapp/shared/interfaces";
-import { formatNumberToFI } from "@energyapp/utils/wattivahtiHelpers";
+import { formatNumberToFI } from "@energyapp/utils/numberFormat";
 import { TimePeriod } from "@energyapp/shared/enums";
 import { useMediaQuery } from "@mui/material";
 import { dateToTableString } from "@energyapp/utils/timeHelpers";

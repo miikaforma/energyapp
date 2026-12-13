@@ -1,7 +1,7 @@
 import { Tag } from "antd";
 import { type SolarmanProduction } from "@energyapp/shared/interfaces";
 import { TimePeriod } from "@energyapp/shared/enums";
-import { formatNumberToFI } from "@energyapp/utils/wattivahtiHelpers";
+import { formatNumberToFI } from "@energyapp/utils/numberFormat";
 import dayjs from "dayjs";
 
 export function SolarmanProductionColumn({ production, timePeriod }: { production: SolarmanProduction, timePeriod: TimePeriod }) {

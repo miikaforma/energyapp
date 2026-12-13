@@ -16,6 +16,14 @@ const config = {
     output: "standalone", // Output PWA as a standalone app (no browser chrome)
     turbopack: {}, // Added for Next.js 16 to silence Turbopack/webpack warning
     allowedDevOrigins: ["localhost", "10.0.5.97"], // Allow localhost for development
+    // WattiVahti was renamed to Datahub (#53); keep old bookmarks working.
+    async redirects() {
+        return ["consumptions", "productions"].map((section) => ({
+            source: `/${section}/wattivahti/:path*`,
+            destination: `/${section}/datahub/:path*`,
+            permanent: true,
+        }));
+    },
     async rewrites() {
         return [
             {

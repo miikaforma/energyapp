@@ -9,8 +9,8 @@ const useUpdateDatahub = () => {
 
     return api.fingrid.updateDatahub.useMutation({
         onSuccess: (results) => {
-            void utils.wattivahti.getConsumptions.invalidate();
-            void utils.wattivahti.getProductions.invalidate();
+            void utils.datahub.getConsumptions.invalidate();
+            void utils.datahub.getProductions.invalidate();
             showDatahubResults(results);
         },
         onError: (err: unknown) => {

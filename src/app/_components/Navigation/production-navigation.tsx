@@ -5,14 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react"
 
 type ProductionNavigationProps = {
-    hasWattivahti: boolean;
+    hasDatahub: boolean;
     hasSolarman: boolean;
 }
 
-export default function ProductionNavigation({ hasWattivahti, hasSolarman }: ProductionNavigationProps) {
+export default function ProductionNavigation({ hasDatahub, hasSolarman }: ProductionNavigationProps) {
     const router = useRouter()
     const pathname = usePathname()
-    let currentPage = 'wattivahti'
+    let currentPage = 'datahub'
     if (pathname) {
         const pathArray = pathname.split('/');
         if (pathArray.length > 2) {
@@ -28,12 +28,12 @@ export default function ProductionNavigation({ hasWattivahti, hasSolarman }: Pro
         }
     }
 
-    const [selectedType, setSelectedType] = useState(currentPage ?? 'wattivahti')
+    const [selectedType, setSelectedType] = useState(currentPage ?? 'datahub')
     const [selectedRange, setSelectedRange] = useState(currentRange ?? 'PT1H')
 
     const onTypeChange = (e: RadioChangeEvent) => {
         const value = e.target.value as string
-        if (value === 'wattivahti' && selectedRange === 'year') {
+        if (value === 'datahub' && selectedRange === 'year') {
             setSelectedRange('PT1H')
         }
         setSelectedType(value)
@@ -46,17 +46,17 @@ export default function ProductionNavigation({ hasWattivahti, hasSolarman }: Pro
         router.push(`/productions/${currentPage}/${value}`)
     }
 
-    const hasBothTypes = hasSolarman && hasWattivahti
+    const hasBothTypes = hasSolarman && hasDatahub
 
     return (
         <>
             {hasBothTypes && (
                 <Radio.Group value={selectedType} onChange={onTypeChange} style={{ width: "100%", marginBottom: 12 }}>
-                    <Radio.Button key={'wattivahti'} value="wattivahti">WattiVahti</Radio.Button>
+                    <Radio.Button key={'datahub'} value="datahub">Datahub</Radio.Button>
                     <Radio.Button key={'solarman'} value="solarman">Solarman</Radio.Button>
                 </Radio.Group>
             )}
-            {selectedType === 'wattivahti' && (
+            {selectedType === 'datahub' && (
                 <Radio.Group value={selectedRange} onChange={onRangeChange} style={{ width: "100%", marginBottom: 12 }}>
                     {/* <Radio.Button key={'P1Y'} value="P1Y">Vuosi</Radio.Button> */}
                     <Radio.Button key={'P1M'} value="P1M">Kuukausi</Radio.Button>

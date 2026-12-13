@@ -62,7 +62,7 @@ export const tankilleRouter = createTRPCRouter({
   // update: protectedProcedure
   //   .input(z.object({ startTime: zodDay, endTime: zodDay }))
   //   .mutation(async ({ input }) => {
-  //     const updateResult = await updateFromWattiVahti({ startDate: input.startTime, endDate: input.endTime });
+  //     const updateResult = await updateFromTankille({ startDate: input.startTime, endDate: input.endTime });
   //     console.info('Update result', updateResult)
   //     if (updateResult) {
   //       return "ok";

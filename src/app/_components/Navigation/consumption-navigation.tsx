@@ -6,15 +6,15 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react"
 
 type ConsumptionNavigationProps = {
-    hasWattivahti: boolean;
+    hasDatahub: boolean;
     hasMelcloud: boolean;
     hasShelly: boolean;
 }
 
-export default function ConsumptionNavigation({ hasWattivahti, hasMelcloud, hasShelly }: ConsumptionNavigationProps) {
+export default function ConsumptionNavigation({ hasDatahub, hasMelcloud, hasShelly }: ConsumptionNavigationProps) {
     const router = useRouter()
     const pathname = usePathname()
-    let currentPage = hasWattivahti ? 'wattivahti' : hasMelcloud ? 'melcloud' : 'shelly'
+    let currentPage = hasDatahub ? 'datahub' : hasMelcloud ? 'melcloud' : 'shelly'
     if (pathname) {
         const pathArray = pathname.split('/');
         if (pathArray.length > 2) {
@@ -30,12 +30,12 @@ export default function ConsumptionNavigation({ hasWattivahti, hasMelcloud, hasS
         }
     }
 
-    const [selectedType, setSelectedType] = useState((currentPage ?? (hasWattivahti ? 'wattivahti' : hasMelcloud ? 'melcloud' : 'shelly')))
+    const [selectedType, setSelectedType] = useState((currentPage ?? (hasDatahub ? 'datahub' : hasMelcloud ? 'melcloud' : 'shelly')))
     const [selectedRange, setSelectedRange] = useState(currentRange ?? 'hourly')
 
     const onTypeChange = (e: RadioChangeEvent) => {
         const value = e.target.value as string
-        if (value === 'wattivahti' && selectedRange === 'year') {
+        if (value === 'datahub' && selectedRange === 'year') {
             setSelectedRange('hourly')
         }
         setSelectedType(value)
@@ -48,14 +48,19 @@ export default function ConsumptionNavigation({ hasWattivahti, hasMelcloud, hasS
         router.push(`/consumptions/${currentPage}/${value}`)
     }
 
+    // The type buttons only when there is a choice; the period buttons for Datahub always.
+    const typeCount = [hasDatahub, hasMelcloud, hasShelly].filter(Boolean).length
+
     return (
         <>
-            <Radio.Group value={selectedType} onChange={onTypeChange} style={{ width: "100%", marginBottom: 12 }}>
-                {hasWattivahti && <Radio.Button key={'wattivahti'} value="wattivahti">WattiVahti</Radio.Button>}
-                {hasMelcloud && <Radio.Button key={'melcloud'} value="melcloud">Melcloud</Radio.Button>}
-                {hasShelly && <Radio.Button key={'shelly'} value="shelly">Shelly</Radio.Button>}
-            </Radio.Group>
-            {selectedType === 'wattivahti' && (
+            {typeCount > 1 && (
+                <Radio.Group value={selectedType} onChange={onTypeChange} style={{ width: "100%", marginBottom: 12 }}>
+                    {hasDatahub && <Radio.Button key={'datahub'} value="datahub">Datahub</Radio.Button>}
+                    {hasMelcloud && <Radio.Button key={'melcloud'} value="melcloud">Melcloud</Radio.Button>}
+                    {hasShelly && <Radio.Button key={'shelly'} value="shelly">Shelly</Radio.Button>}
+                </Radio.Group>
+            )}
+            {selectedType === 'datahub' && (
                 <Radio.Group value={selectedRange} onChange={onRangeChange} style={{ width: "100%", marginBottom: 12 }}>
                     {/* <Radio.Button key={'year'} value="yearly">Vuosi</Radio.Button> */}
                     <Radio.Button key={'month'} value="monthly">Kuukausi</Radio.Button>

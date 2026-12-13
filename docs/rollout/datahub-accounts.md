@@ -1,6 +1,6 @@
 # Production rollout: Datahub accounts
 
-Steps to take Datahub accounts (#49) to production. Each metering point is fetched through the FingridDatahubLogger instance of its **Datahub account** (one person's Datahub login), instead of the single `DATAHUB_ENDPOINT`. Add steps here as #50–#52 add migrations.
+Steps to take Datahub accounts (#49) to production. Each metering point is fetched through the FingridDatahubLogger instance of its **Datahub account** (one person's Datahub login), instead of the single `DATAHUB_ENDPOINT`. Add steps here as #51–#53 need them.
 
 ## 1. Before you start
 
@@ -43,12 +43,34 @@ Check that no metering point is left unlinked (should return 0):
 SELECT count(*) FROM "meteringPoint" WHERE "datahubAccountId" IS NULL;
 ```
 
+## 3b. Check the consumption and production pages' metering points (#53)
+
+The Kulutus and Tuotanto pages now show data by the household's metering points (AG01 consumption, AG02 production) instead of the old `WATTIVAHTI_CONSUMPTION` / `WATTIVAHTI_PRODUCTION` data sources. Every old WattiVahti source needs a metering point of the right type with the same code in the same household, or that household's pages go empty. This should return no rows:
+
+```sql
+SELECT w."accessId", w."type", w."householdId"
+FROM "serviceAccess" w
+WHERE w."type" IN ('WATTIVAHTI_CONSUMPTION', 'WATTIVAHTI_PRODUCTION')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM "serviceAccess" m
+    JOIN "meteringPoint" p ON p.metering_point_ean = m."accessId"
+    WHERE m."type" = 'METERING_POINT'
+      AND m."householdId" = w."householdId"
+      AND ltrim(substr(m."accessId", length(m."accessId") - 8, 8), '0') = w."accessId"
+      AND p."type" = CASE w."type" WHEN 'WATTIVAHTI_CONSUMPTION' THEN 'AG01'::"accountingPointType" ELSE 'AG02'::"accountingPointType" END
+  );
+```
+
+For a row it returns, add the metering point (Asetukset → Mittapaikat) in that household before deploying.
+
 ## 4. Deploy the app
 
 Deploy the new image. Then check:
 
 - **Ylläpito → Datahub-tilit** lists the account with its metering points.
 - **Asetukset → Mittapaikat** shows "Datahub-tili: <name>" on each metering point.
+- **Kulutus** and **Tuotanto** show the same data as before, now under `/consumptions/datahub` and `/productions/datahub` (old `/wattivahti/` links redirect). With several consumption points in a household, a picker above the page chooses the point.
 - The update button on a consumption page still fetches data.
 
 **Rollback:** redeploy the previous app version. It reads `DATAHUB_ENDPOINT`, so keep that in the environment until you're sure you won't roll back; the new version ignores it. The new table and column don't affect the old version.
@@ -62,3 +84,14 @@ Deploy the new image. Then check:
 ## 6. After the rollout
 
 - Remove `DATAHUB_ENDPOINT` from the production environment once a rollback is no longer needed.
+- WattiVahti is gone (#53): the app no longer reads `WATTIVAHTI_ENDPOINT`; remove it from the environment too.
+- The old `WATTIVAHTI_CONSUMPTION` / `WATTIVAHTI_PRODUCTION` data sources are no longer used (the pages follow the metering points), but they still show on the household page. Once step 3b's check returned no rows and the pages look right, remove them (their resource grants go with them):
+
+  ```sql
+  BEGIN;
+  -- The legacy "userAccess" rows reference them without a cascade.
+  DELETE FROM "userAccess" WHERE "accessId" IN (
+    SELECT "accessId" FROM "serviceAccess" WHERE "type" IN ('WATTIVAHTI_CONSUMPTION', 'WATTIVAHTI_PRODUCTION'));
+  DELETE FROM "serviceAccess" WHERE "type" IN ('WATTIVAHTI_CONSUMPTION', 'WATTIVAHTI_PRODUCTION');
+  COMMIT;
+  ```

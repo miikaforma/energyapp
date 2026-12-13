@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { type api } from "@energyapp/trpc/server";
 import RelativeTime from "../Helpers/relative-time";
 import dayjs from "dayjs";
-import { formatNumberToFI } from "@energyapp/utils/wattivahtiHelpers";
+import { formatNumberToFI } from "@energyapp/utils/numberFormat";
 import { getAirPressureString, getHumidityString, getPictureUrl, isBatteryLow } from "@energyapp/utils/ruuviHelpers";
 import DeviceImage from "../DeviceComponents/device-image";
 import BigValue from "../DeviceComponents/progress-bar";

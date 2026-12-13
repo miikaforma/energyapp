@@ -1,4 +1,4 @@
-import { formatNumberToFI } from "./wattivahtiHelpers";
+import { formatNumberToFI } from "./numberFormat";
 
 export const displayFuelType = (fuelType: string) => {
   switch (fuelType) {

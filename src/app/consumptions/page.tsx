@@ -1,14 +1,13 @@
 import { redirect } from "next/navigation";
 import { api } from "@energyapp/trpc/server";
+import { hasConsumptionMeteringPoint } from "@energyapp/shared/accessChecks";
 
 export default async function Consumptions() {
   const userAccesses = await api.access.getUserAccesses.query();
 
-  const hasWattivahtiConsumption = userAccesses.some(
-    (access: { type: string }) => access.type === "WATTIVAHTI_CONSUMPTION",
-  );
-  if (hasWattivahtiConsumption) {
-    redirect(`/consumptions/wattivahti`);
+  const hasDatahubConsumption = hasConsumptionMeteringPoint(userAccesses);
+  if (hasDatahubConsumption) {
+    redirect(`/consumptions/datahub`);
   }
 
   const hasMelcloud = userAccesses.some(

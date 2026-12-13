@@ -49,6 +49,9 @@ try {
     psql(`prisma/migrations/${migration}/migration.sql`);
   }
   psql("prisma/scripts_manual/household_owner.sql", ["-v", "owner_email=owner@test"]);
+  // The consumption and production views the data pages read (#53).
+  psql("prisma/scripts_manual/energies_consumption_views.sql");
+  psql("prisma/scripts_manual/energies_production_views.sql");
   psql("prisma/scripts_manual/datahub_account.sql", ["-v", "account_name=Koti", "-v", "endpoint=http://datahub:80/"]);
 
   // The migration tests must see the seeded data before the authz tests

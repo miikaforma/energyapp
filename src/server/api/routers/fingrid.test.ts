@@ -6,10 +6,11 @@ import { after, before, beforeEach, describe, test } from "node:test";
 // Runs against a migrated throwaway database: `node scripts/test-db.mjs`.
 const url = process.env.TEST_DATABASE_URL;
 
-describe("Datahub update router", { skip: url ? false : "TEST_DATABASE_URL not set" }, async () => {
+describe("Datahub update and metered data routers", { skip: url ? false : "TEST_DATABASE_URL not set" }, async () => {
   const { appRouter } = await import("@energyapp/server/api/root");
   const { db } = await import("@energyapp/server/db");
   const { setKeycloakStatusSourceForTests } = await import("@energyapp/server/userStatus");
+  const { refreshContinuousAggregates } = await import("@energyapp/server/integration/datahub");
 
   // Fake FingridDatahubLogger instances: /ok answers 200, /expired 401 (login required).
   const requests: { path: string; ean: string }[] = [];
@@ -129,5 +130,63 @@ describe("Datahub update router", { skip: url ? false : "TEST_DATABASE_URL not s
     const home = await db.household.create({ data: { name: "Koti", members: { create: { userId: "owner", role: "OWNER" } } } });
     await point("ean1", home.id, null);
     assert.deepEqual(await call(other.id).fingrid.recalculateWithContract(range), []);
+  });
+
+  test("consumption pages read one metering point of the selected household", async () => {
+    const home = await db.household.create({ data: { name: "Koti", members: { create: { userId: "owner", role: "OWNER" } } } });
+    const cabin = await db.household.create({ data: { name: "Mökki", members: { create: { userId: "owner", role: "OWNER" } } } });
+    const named = async (ean: string, name: string, householdId: number, type: "AG01" | "AG02") => {
+      await db.serviceAccess.create({ data: { accessId: ean, accessName: name, type: "METERING_POINT", householdId } });
+      await db.meteringPoint.create({ data: { metering_point_ean: ean, type } });
+    };
+    await named("643006655045497648", "A talo", home.id, "AG01"); // code 4549764
+    await named("643006655011111110", "B talli", home.id, "AG01"); // code 1111111
+    await named("643006655047115885", "C aurinko", home.id, "AG02"); // code 4711588
+    await named("643003825100572389", "Mökki", cabin.id, "AG01"); // code 10057238
+
+    const time = new Date("2026-11-15T10:00:00Z");
+    await db.energies.createMany({
+      data: [
+        ["4549764", 1],
+        ["1111111", 1],
+        ["4711588", 6],
+        ["10057238", 1],
+      ].map(([code, measureType]) => ({
+        time,
+        metering_point_code: code as string,
+        measure_type: measureType as number,
+        contract_type: 2,
+        measure_unit: "kWh",
+        value: 1,
+        // The views build hours from 2024 on from PT15M rows.
+        resolution_duration: "PT15M",
+      })),
+    });
+    await refreshContinuousAggregates();
+
+    const atHome = call("owner", `energyapp-household=${home.id}`);
+    const codes = async (meteringPointEan?: string) =>
+      (await atHome.datahub.getConsumptions({ timePeriod: "PT1H" as never, ...range, meteringPointEan })).consumptions.map(
+        (row) => (row as unknown as { metering_point_code: string }).metering_point_code,
+      );
+
+    assert.deepEqual(await atHome.datahub.getMeteringPoints({ type: "AG01" }), [
+      { ean: "643006655045497648", name: "A talo" },
+      { ean: "643006655011111110", name: "B talli" },
+    ]);
+    assert.deepEqual(await codes(), ["4549764"]); // the first point by default
+    assert.deepEqual(await codes("643006655011111110"), ["1111111"]);
+    assert.deepEqual(await codes("643003825100572389"), ["4549764"]); // another household's point: ignored
+
+    const productions = await atHome.datahub.getProductions({ timePeriod: "PT1H" as never, ...range });
+    assert.deepEqual(productions.productions.map((row) => (row as unknown as { metering_point_code: string }).metering_point_code), ["4711588"]);
+
+    // The tabs follow the metering point types.
+    const types = (await atHome.access.getUserAccesses()).map((a) => (a as { meteringPointType?: string }).meteringPointType).sort();
+    assert.deepEqual(types, ["AG01", "AG01", "AG02"]);
+
+    // A user without metering points sees nothing.
+    await db.user.create({ data: { id: "stranger", email: "stranger@test" } });
+    assert.deepEqual((await call("stranger").datahub.getConsumptions({ timePeriod: "PT1H" as never, ...range })).consumptions, []);
   });
 });

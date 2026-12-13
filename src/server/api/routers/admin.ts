@@ -4,10 +4,17 @@ import { TRPCError } from "@trpc/server";
 import type { PrismaClient } from "@energyapp/generated/client";
 import { adminProcedure, createTRPCRouter } from "@energyapp/server/api/trpc";
 
-// Instance admin (ADR-0001): manages households and assigns Shelly devices,
-// but sees no household data (only names, owners and counts).
+// Instance admin (ADR-0001): manages households, assigns Shelly devices and
+// links metering points to Datahub accounts, but sees no household data (only
+// names, owners, counts, device IDs and metering point EANs).
 
 const zodName = z.string().trim().min(1).max(100);
+const zodEndpoint = z
+  .string()
+  .trim()
+  .url()
+  .refine((url) => /^https?:\/\//.test(url), "Osoitteen täytyy alkaa http:// tai https://")
+  .transform((url) => url.replace(/\/+$/, ""));
 
 const findUserByEmail = async (db: PrismaClient, email: string) => {
   const user = await db.user.findFirst({
@@ -21,6 +28,13 @@ const findUserByEmail = async (db: PrismaClient, email: string) => {
     });
   }
   return user;
+};
+
+const assertDatahubNameFree = async (db: PrismaClient, name: string, exceptId?: number) => {
+  const existing = await db.datahubAccount.findUnique({ where: { name }, select: { id: true } });
+  if (existing && existing.id !== exceptId) {
+    throw new TRPCError({ code: "CONFLICT", message: "Samanniminen Datahub-tili on jo olemassa" });
+  }
 };
 
 export const adminRouter = createTRPCRouter({
@@ -93,6 +107,77 @@ export const adminRouter = createTRPCRouter({
           type: "SHELLY",
           householdId: input.householdId,
         },
+      });
+      return { success: true };
+    }),
+
+  // Datahub accounts (#49): one FingridDatahubLogger instance per person's login.
+  datahubAccounts: adminProcedure.query(async ({ ctx }) => {
+    const accounts = await ctx.db.datahubAccount.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, endpoint: true, _count: { select: { meteringPoints: true } } },
+    });
+    return accounts.map(({ _count, ...account }) => ({ ...account, meteringPointCount: _count.meteringPoints }));
+  }),
+
+  createDatahubAccount: adminProcedure
+    .input(z.object({ name: zodName, endpoint: zodEndpoint }))
+    .mutation(async ({ input, ctx }) => {
+      await assertDatahubNameFree(ctx.db, input.name);
+      return ctx.db.datahubAccount.create({ data: input, select: { id: true } });
+    }),
+
+  updateDatahubAccount: adminProcedure
+    .input(z.object({ id: z.number(), name: zodName, endpoint: zodEndpoint }))
+    .mutation(async ({ input: { id, ...data }, ctx }) => {
+      await assertDatahubNameFree(ctx.db, data.name, id);
+      await ctx.db.datahubAccount.update({ where: { id }, data });
+      return { success: true };
+    }),
+
+  /** Its metering points become unlinked (and are no longer fetched). */
+  deleteDatahubAccount: adminProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(async ({ input, ctx }) => {
+      await ctx.db.datahubAccount.delete({ where: { id: input.id } });
+      return { success: true };
+    }),
+
+  /** Every metering point with its household and account, unlinked first. */
+  datahubMeteringPoints: adminProcedure.query(async ({ ctx }) => {
+    const points = await ctx.db.meteringPoint.findMany({
+      select: { metering_point_ean: true, type: true, datahubAccountId: true },
+    });
+    const sources = await ctx.db.serviceAccess.findMany({
+      where: { type: "METERING_POINT", accessId: { in: points.map((point) => point.metering_point_ean) } },
+      select: { accessId: true, household: { select: { name: true } } },
+    });
+    const householdOf = new Map(sources.map((source) => [source.accessId, source.household.name]));
+    return points
+      .map((point) => ({
+        ean: point.metering_point_ean,
+        type: point.type,
+        householdName: householdOf.get(point.metering_point_ean) ?? null,
+        datahubAccountId: point.datahubAccountId,
+      }))
+      .sort((a, b) =>
+        Number(a.datahubAccountId !== null) - Number(b.datahubAccountId !== null) ||
+        (a.householdName ?? "").localeCompare(b.householdName ?? "", "fi") ||
+        a.ean.localeCompare(b.ean),
+      );
+  }),
+
+  linkDatahubAccount: adminProcedure
+    .input(z.object({ ean: z.string(), datahubAccountId: z.number().nullable() }))
+    .mutation(async ({ input, ctx }) => {
+      const point = await ctx.db.meteringPoint.findUnique({ where: { metering_point_ean: input.ean }, select: { metering_point_ean: true } });
+      if (!point) throw new TRPCError({ code: "NOT_FOUND", message: "Mittapaikkaa ei löytynyt" });
+      if (input.datahubAccountId !== null && !(await ctx.db.datahubAccount.findUnique({ where: { id: input.datahubAccountId }, select: { id: true } }))) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Datahub-tiliä ei löytynyt" });
+      }
+      await ctx.db.meteringPoint.update({
+        where: { metering_point_ean: input.ean },
+        data: { datahubAccountId: input.datahubAccountId },
       });
       return { success: true };
     }),

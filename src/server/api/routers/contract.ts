@@ -43,6 +43,8 @@ const getMeteringPoints = async (ctx: IContext) => {
     },
     include: {
       _count: { select: { contracts: true } },
+      // Name only: the logger URL is for the instance admin (#49).
+      datahubAccount: { select: { name: true } },
       // The contract in force now (contracts don't overlap).
       contracts: {
         where: {

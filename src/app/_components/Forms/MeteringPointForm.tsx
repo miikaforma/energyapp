@@ -305,7 +305,7 @@ export default function MeteringPointForm() {
 
 export type MeteringPointFormValues = Omit<
     MeteringPointType,
-    'createdAt' | 'updatedAt'
+    'createdAt' | 'updatedAt' | 'datahubAccountId' // the account is linked by the instance admin
 >
 // & {
 //     // For form, make all fields except metering_point_ean optional (for flexibility)

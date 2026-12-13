@@ -25,6 +25,12 @@ export const useAdminHouseholds = (enabled = true) =>
 export const useUnassignedShellys = (enabled = true) =>
   api.admin.unassignedShellys.useQuery(undefined, { enabled, onError: onError("Virhe haettaessa laitteita.") });
 
+export const useDatahubAccounts = (enabled = true) =>
+  api.admin.datahubAccounts.useQuery(undefined, { enabled, onError: onError("Virhe haettaessa Datahub-tilejä.") });
+
+export const useDatahubMeteringPoints = (enabled = true) =>
+  api.admin.datahubMeteringPoints.useQuery(undefined, { enabled, onError: onError("Virhe haettaessa mittapaikkoja.") });
+
 export const useCredentials = (householdId: number, enabled = true) =>
   api.credential.list.useQuery({ householdId }, { enabled, onError: onError("Virhe haettaessa MELCloud-tilejä.") });
 

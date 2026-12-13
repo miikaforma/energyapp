@@ -17,4 +17,5 @@ See [ADR-0001](docs/adr/0001-household-tenancy-and-app-owned-authorization.md).
 - **Effective access**: the access level a user actually has on a data source, combining role, restricted and grants. Exposed by the `user_effective_access` view.
 - **Selected household**: the household whose data the data pages currently show, chosen with the household selector (only shown to users with access in more than one household).
 - **Instance admin**: a user with the Keycloak instance-admin realm role. Manages households and assigns Shelly devices, but has no automatic access to household data.
+- **Datahub account**: one person's Datahub login, served by its own FingridDatahubLogger instance (a URL). Global, not owned by a household; only the instance admin creates accounts and links metering points to them. A metering point without an account is not fetched.
 - **Unassigned device**: a Shelly that has published to the MQTT broker but has no data source row yet. Only the instance admin sees these.

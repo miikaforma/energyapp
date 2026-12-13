@@ -42,6 +42,20 @@ export const useAdminCreateHousehold = () => api.admin.createHousehold.useMutati
 export const useAdminSetOwner = () => api.admin.setOwner.useMutation(handlers(useRefresh(), "Omistaja lisätty"));
 export const useAssignShelly = () => api.admin.assignShelly.useMutation(handlers(useRefresh(), "Laite lisätty kotitalouteen"));
 
+// Datahub accounts also show on the metering point list (contract router).
+const useRefreshDatahub = () => {
+  const utils = api.useUtils();
+  return () => {
+    void utils.admin.invalidate();
+    void utils.contract.getMeteringPoints.invalidate();
+  };
+};
+
+export const useCreateDatahubAccount = () => api.admin.createDatahubAccount.useMutation(handlers(useRefreshDatahub(), "Datahub-tili lisätty"));
+export const useUpdateDatahubAccount = () => api.admin.updateDatahubAccount.useMutation(handlers(useRefreshDatahub(), "Datahub-tili tallennettu"));
+export const useDeleteDatahubAccount = () => api.admin.deleteDatahubAccount.useMutation(handlers(useRefreshDatahub(), "Datahub-tili poistettu"));
+export const useLinkDatahubAccount = () => api.admin.linkDatahubAccount.useMutation(handlers(useRefreshDatahub(), "Mittapaikan Datahub-tili tallennettu"));
+
 const useRefreshCredentials = () => {
   const utils = api.useUtils();
   return () => {

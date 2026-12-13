@@ -59,6 +59,7 @@ Problems:
 - MELCloud hourly data is fetched in the background (#48): the WebSocket server process runs a job at startup and every 6 hours that fetches, one request at a time, the days of the last 13 (plus today) that aren't stored completely, for every active MELCloud data source. `MELCLOUD_SYNC=off` disables it.
 - Self-service in v1: **MELCloud only**, because it is the only integration that uses plain cloud credentials.
 - Shelly devices publish to our own MQTT broker, so a device ID proves nothing. Devices that have published but have no `serviceAccess` row appear in an **unassigned devices** list that only the instance admin sees, and the admin assigns them to a household.
+- Datahub sessions belong to one person, so each Datahub account is its own FingridDatahubLogger instance (#49). The instance admin creates accounts and links metering points to them; for that they see metering point EANs and household names, as with unassigned Shellys.
 - HomeWizard, Sofar ("Solarman") and Ruuvi data sources are still created by the admin. Their collectors read device config from their own settings.
 
 ### Migration

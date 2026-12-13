@@ -1,5 +1,4 @@
 import dayjs, { type Dayjs } from "dayjs";
-import { env } from "@energyapp/env";
 import { db } from "@energyapp/server/db";
 import {
   type energies,
@@ -26,12 +25,17 @@ const readingType = {
   value: "100"
 }
 
+/**
+ * Fetches readings for one metering point through the FingridDatahubLogger
+ * instance of its Datahub account (`endpoint`, #49).
+ */
 export const updateFromDatahub = async ({
+  endpoint,
   timePeriod,
   meteringPointEAN,
   startDate,
   endDate,
-}: UpdateParams): Promise<boolean | "unauthorized"> => {
+}: UpdateParams & { endpoint: string }): Promise<boolean | "unauthorized"> => {
   console.debug({ meteringPointEAN, startDate, endDate });
 
   if (timePeriod !== TimePeriod.PT1H && timePeriod !== TimePeriod.PT15M) {
@@ -52,7 +56,7 @@ export const updateFromDatahub = async ({
 
   try {
     const response = await fetch(
-      `${env.DATAHUB_ENDPOINT}/datahub/updateConsumptions`,
+      `${endpoint}/datahub/updateConsumptions`,
       {
         method: "POST",
         headers: {

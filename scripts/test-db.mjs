@@ -49,6 +49,7 @@ try {
     psql(`prisma/migrations/${migration}/migration.sql`);
   }
   psql("prisma/scripts_manual/household_owner.sql", ["-v", "owner_email=owner@test"]);
+  psql("prisma/scripts_manual/datahub_account.sql", ["-v", "account_name=Koti", "-v", "endpoint=http://datahub:80/"]);
 
   // The migration tests must see the seeded data before the authz tests
   // truncate it (node --test sorts files, so run them as separate steps).
@@ -56,6 +57,7 @@ try {
   for (const file of [
     "src/server/householdsMigration.test.ts",
     "src/server/serviceCredentialsMigration.test.ts",
+    "src/server/datahubAccountScript.test.ts",
     "src/server/authz.test.ts",
     "src/server/api/routers/household.test.ts",
     "src/server/api/routers/credential.test.ts",

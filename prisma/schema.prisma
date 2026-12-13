@@ -432,10 +432,24 @@ model meteringPoint {
   start_date              DateTime                   @default(now()) @db.Timestamptz(6)
   createdAt               DateTime                   @default(now())
   updatedAt               DateTime                   @updatedAt
+  datahubAccountId        Int?
   contracts               contracts[]
   electricityObservations electricity_observations[]
+  datahubAccount          datahubAccount?            @relation(fields: [datahubAccountId], references: [id])
 
   @@index([metering_point_ean])
+  @@index([datahubAccountId])
+}
+
+/// One Datahub login (one person), served by its own FingridDatahubLogger
+/// instance. Only the instance admin manages these and links metering points.
+model datahubAccount {
+  id             Int             @id @default(autoincrement())
+  name           String          @unique
+  endpoint       String
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  meteringPoints meteringPoint[]
 }
 
 model contracts {

@@ -75,11 +75,16 @@ export const fingridRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const meteringPoints = await ctx.db.meteringPoint.findMany();
+      // Points without a Datahub account (#49) can't be fetched.
+      const meteringPoints = await ctx.db.meteringPoint.findMany({
+        where: { datahubAccountId: { not: null } },
+        include: { datahubAccount: { select: { endpoint: true } } },
+      });
 
       // Attempt updating from Datahub concurrently with PT1H
       const updatePromisesPT1H = meteringPoints.map((meteringPoint) =>
         updateFromDatahub({
+          endpoint: meteringPoint.datahubAccount!.endpoint,
           timePeriod: TimePeriod.PT1H,
           meteringPointEAN: meteringPoint.metering_point_ean,
           startDate: input.startTime,
@@ -102,6 +107,7 @@ export const fingridRouter = createTRPCRouter({
       if (updateResultsPT1H.every((result) => result)) {
         const updatePromisesPT15M = meteringPoints.map((meteringPoint) =>
           updateFromDatahub({
+            endpoint: meteringPoint.datahubAccount!.endpoint,
             timePeriod: TimePeriod.PT15M,
             meteringPointEAN: meteringPoint.metering_point_ean,
             startDate: input.startTime,

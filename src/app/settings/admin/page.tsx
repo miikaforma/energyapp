@@ -5,6 +5,7 @@ import { Alert, Box, Button, CircularProgress, MenuItem, Paper, TextField, Typog
 import dayjs from 'dayjs';
 import { useAdminHouseholds, useHouseholdMe, useUnassignedShellys } from '@energyapp/app/_hooks/queries/household/useHouseholdQueries';
 import { useAdminCreateHousehold, useAdminSetOwner, useAssignShelly } from '@energyapp/app/_hooks/mutations/household/useHouseholdMutations';
+import DatahubAccountsAdminSection from '@energyapp/app/_components/Households/DatahubAccountsAdminSection';
 
 const sectionSx = { p: { xs: 1.5, sm: 2 }, borderRadius: 1 } as const;
 
@@ -82,7 +83,7 @@ export default function AdminPage() {
             <Box>
                 <Typography variant="h6" component="h1" sx={{ lineHeight: 1.2 }}>Ylläpito</Typography>
                 <Typography variant="caption" color="text.secondary">
-                    Kotitaloudet ja uudet laitteet. Ylläpitäjänä et näe kotitalouksien tietoja, ellet ole jäsen.
+                    Kotitaloudet, uudet laitteet ja Datahub-tilit. Ylläpitäjänä et näe kotitalouksien tietoja, ellet ole jäsen.
                 </Typography>
             </Box>
 
@@ -118,6 +119,8 @@ export default function AdminPage() {
                 ))}
                 {unassigned?.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Ei uusia laitteita.</Typography>}
             </Paper>
+
+            <DatahubAccountsAdminSection />
         </Box>
     );
 }

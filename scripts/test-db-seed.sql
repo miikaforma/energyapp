@@ -28,3 +28,9 @@ INSERT INTO "userAccess" ("accessId", "type", "userId", "updatedAt") VALUES
   ('shelly-1', 'SHELLY', 'family', CURRENT_TIMESTAMP),
   ('ean-1', 'METERING_POINT', 'family', CURRENT_TIMESTAMP),
   ('shelly-2', 'SHELLY', 'friend', CURRENT_TIMESTAMP);
+
+-- Metering points from before Datahub accounts (#49), linked by
+-- prisma/scripts_manual/datahub_account.sql and checked by
+-- src/server/datahubAccountScript.test.ts.
+INSERT INTO "meteringPoint" ("metering_point_ean", "type", "updatedAt") VALUES
+  ('ean-1', 'AG01', CURRENT_TIMESTAMP);

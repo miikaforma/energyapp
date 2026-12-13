@@ -45,7 +45,7 @@ describe("household and admin routers", { skip: url ? false : "TEST_DATABASE_URL
 
   beforeEach(async () => {
     await db.$executeRawUnsafe(
-      `TRUNCATE "resourceGrant", "householdMember", "userAccess", "contracts", "meteringPoint", "serviceAccess",
+      `TRUNCATE "resourceGrant", "householdMember", "userAccess", "contracts", "meteringPoint", "datahubAccount", "serviceAccess",
         "household", "session", "account", "user", shelly_device_state RESTART IDENTITY CASCADE`,
     );
     setKeycloak({});
@@ -223,5 +223,40 @@ describe("household and admin routers", { skip: url ? false : "TEST_DATABASE_URL
     await source("ean1", home.id, "METERING_POINT");
     await db.meteringPoint.create({ data: { metering_point_ean: "ean1", type: "AG01" } });
     assert.equal((await call("owner").contract.getMeteringPoint({ id: "ean1" })).householdId, home.id);
+  });
+
+  test("only the instance admin manages Datahub accounts and links metering points", async () => {
+    await users("boss", "owner");
+    setKeycloak({ "kc-boss": { state: "active", roles: ["energyapp-admin"] } });
+    const home = await household("Koti", [["owner", "OWNER"]]);
+    for (const ean of ["ean1", "ean2"]) {
+      await source(ean, home.id, "METERING_POINT");
+      await db.meteringPoint.create({ data: { metering_point_ean: ean, type: "AG01" } });
+    }
+
+    await rejects(call("owner").admin.datahubAccounts(), "FORBIDDEN");
+    await rejects(call("owner").admin.linkDatahubAccount({ ean: "ean1", datahubAccountId: null }), "FORBIDDEN");
+
+    const { id } = await call("boss").admin.createDatahubAccount({ name: "Miika", endpoint: "http://logger-1:80/" });
+    await rejects(call("boss").admin.createDatahubAccount({ name: "Miika", endpoint: "http://logger-2:80" }), "CONFLICT");
+    await rejects(call("boss").admin.createDatahubAccount({ name: "Bad", endpoint: "ftp://logger" }), "BAD_REQUEST");
+    await call("boss").admin.linkDatahubAccount({ ean: "ean2", datahubAccountId: id });
+
+    // Unlinked first; the admin sees EANs and household names only.
+    assert.deepEqual(await call("boss").admin.datahubMeteringPoints(), [
+      { ean: "ean1", type: "AG01", householdName: "Koti", datahubAccountId: null },
+      { ean: "ean2", type: "AG01", householdName: "Koti", datahubAccountId: id },
+    ]);
+    assert.deepEqual(await call("boss").admin.datahubAccounts(), [
+      { id, name: "Miika", endpoint: "http://logger-1:80", meteringPointCount: 1 },
+    ]);
+
+    // The household sees the account's name, never its URL.
+    const points = await call("owner").contract.getMeteringPoints();
+    assert.deepEqual(points.map((p) => [p.metering_point_ean, p.datahubAccount]), [["ean1", null], ["ean2", { name: "Miika" }]]);
+
+    // Deleting the account unlinks its points.
+    await call("boss").admin.deleteDatahubAccount({ id });
+    assert.equal((await db.meteringPoint.findUniqueOrThrow({ where: { metering_point_ean: "ean2" } })).datahubAccountId, null);
   });
 });

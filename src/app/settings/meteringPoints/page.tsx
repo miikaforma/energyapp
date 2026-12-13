@@ -109,6 +109,15 @@ export default function MeteringPointsPage() {
                                         <Typography variant="caption" color="text.secondary">
                                             {mp.contractCount === 1 ? '1 sopimus' : `${mp.contractCount} sopimusta`}
                                         </Typography>
+                                        <Typography
+                                            variant="caption"
+                                            display="block"
+                                            color={mp.datahubAccount ? 'text.secondary' : 'warning.main'}
+                                        >
+                                            {mp.datahubAccount
+                                                ? `Datahub-tili: ${mp.datahubAccount.name}`
+                                                : 'Ei Datahub-tiliä: ylläpitäjä liittää mittapaikan tiliin, ennen kuin kulutustietoja voi hakea'}
+                                        </Typography>
                                     </Box>
                                     <ChevronRightIcon sx={{ color: 'text.secondary', flexShrink: 0 }} />
                                 </ButtonBase>

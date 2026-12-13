@@ -48,12 +48,14 @@ export const updateDatahubPoints = async (
 ): Promise<DatahubPointResult[]> => {
   const accounts = await db.meteringPoint.findMany({
     where: { metering_point_ean: { in: points.map((point) => point.ean) } },
-    select: { metering_point_ean: true, datahubAccount: { select: { name: true, endpoint: true } } },
+    select: { metering_point_ean: true, reading_type: true, datahubAccount: { select: { name: true, endpoint: true } } },
   });
   const accountOf = new Map(accounts.map((row) => [row.metering_point_ean, row.datahubAccount]));
+  const readingTypeOf = new Map(accounts.map((row) => [row.metering_point_ean, row.reading_type]));
 
   const updateOne = async ({ ean, name }: Point): Promise<DatahubPointResult> => {
     const account = accountOf.get(ean) ?? null;
+    const readingType = readingTypeOf.get(ean) ?? "BN01";
     const result = (status: DatahubPointStatus) => ({ ean, name, accountName: account?.name ?? null, status });
 
     if (fetch) {
@@ -65,6 +67,7 @@ export const updateDatahubPoints = async (
           meteringPointEAN: ean,
           startDate,
           endDate,
+          readingType,
         });
         if (fetched === "unauthorized") return result("login_required");
         if (!fetched) return result("fetch_failed");
@@ -73,7 +76,7 @@ export const updateDatahubPoints = async (
 
     const recalculated: RecalculateResult[] = [];
     for (const timePeriod of RESOLUTIONS) {
-      recalculated.push(await recalculateWithContract({ timePeriod, meteringPointEAN: ean, startDate, endDate }));
+      recalculated.push(await recalculateWithContract({ timePeriod, meteringPointEAN: ean, startDate, endDate, readingType }));
     }
     return result(combineRecalculateResults(recalculated));
   };

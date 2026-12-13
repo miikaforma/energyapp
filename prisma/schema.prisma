@@ -433,6 +433,8 @@ model meteringPoint {
   createdAt               DateTime                   @default(now())
   updatedAt               DateTime                   @updatedAt
   datahubAccountId        Int?
+  /// Datahub reading type: BN01 measured, BN02 netted (only when the site also produces).
+  reading_type            readingType                @default(BN01)
   contracts               contracts[]
   electricityObservations electricity_observations[]
   datahubAccount          datahubAccount?            @relation(fields: [datahubAccountId], references: [id])
@@ -1238,6 +1240,12 @@ view homewizard_p1y {
   sample_count           BigInt?
 
   @@unique([unique_id, bucket])
+}
+
+/// Datahub reading type: BN01 measured ("0"), BN02 netted ("100", sites that also produce).
+enum readingType {
+  BN01
+  BN02
 }
 
 enum accessType {

@@ -13,7 +13,7 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
   const { refreshContinuousAggregates } = await import("@energyapp/server/integration/datahub");
 
   // Fake FingridDatahubLogger instances: /ok answers 200, /expired 401 (login required).
-  const requests: { path: string; ean: string }[] = [];
+  const requests: { path: string; ean: string; readingType: string }[] = [];
   let server: Server;
   let base = "";
   before(async () => {
@@ -21,7 +21,8 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
       let body = "";
       req.on("data", (chunk: Buffer) => (body += chunk.toString()));
       req.on("end", () => {
-        requests.push({ path: req.url ?? "", ean: (JSON.parse(body) as { MeteringPointEAN: string }).MeteringPointEAN });
+        const request = JSON.parse(body) as { MeteringPointEAN: string; ReadingType: string };
+        requests.push({ path: req.url ?? "", ean: request.MeteringPointEAN, readingType: request.ReadingType });
         res.statusCode = req.url?.startsWith("/expired/") ? 401 : 200;
         res.end("{}");
       });
@@ -52,7 +53,7 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
         resolution_duration: "PT1H",
         product_type: "8716867000030",
         unit_type: "kWh",
-        reading_type: "BN02",
+        reading_type: "BN01",
         measurement_source: "FingridDatahub",
         quantity: 1.5,
         quality: "OK",
@@ -82,6 +83,8 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
     await point("ean2", home.id, expired.id);
     await point("ean3", home.id, null);
     await point("ean4", cabin.id, ok.id);
+    // ean2 is netted (the site also produces); the others are measured, the default.
+    await db.meteringPoint.update({ where: { metering_point_ean: "ean2" }, data: { reading_type: "BN02" } });
 
     const results = await call("owner", `energyapp-household=${home.id}`).fingrid.updateDatahub({ timePeriod: "PT1H" as never, ...range });
     assert.deepEqual(
@@ -93,10 +96,11 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
       ],
     );
     // ean1 fetched in both resolutions through its own account; ean4 (other household) not at all.
-    assert.deepEqual(requests.map((r) => `${r.path} ${r.ean}`).sort(), [
-      "/expired/datahub/updateConsumptions ean2",
-      "/ok/datahub/updateConsumptions ean1",
-      "/ok/datahub/updateConsumptions ean1",
+    // Each asks for its own reading type: "0" measured, "100" netted.
+    assert.deepEqual(requests.map((r) => `${r.path} ${r.ean} ${r.readingType}`).sort(), [
+      "/expired/datahub/updateConsumptions ean2 100",
+      "/ok/datahub/updateConsumptions ean1 0",
+      "/ok/datahub/updateConsumptions ean1 0",
     ]);
   });
 

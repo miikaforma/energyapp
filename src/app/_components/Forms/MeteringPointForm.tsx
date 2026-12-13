@@ -43,6 +43,7 @@ export default function MeteringPointForm() {
                 postal_code: meteringPoint.postal_code || '',
                 post_office: meteringPoint.post_office || '',
                 start_date: meteringPoint.start_date instanceof Date ? meteringPoint.start_date : new Date(meteringPoint.start_date ?? Date.now()),
+                reading_type: meteringPoint.reading_type ?? 'BN01',
             };
         }
         return {
@@ -53,6 +54,7 @@ export default function MeteringPointForm() {
             postal_code: '',
             post_office: '',
             start_date: new Date(),
+            reading_type: 'BN01',
         };
     }, [isEdit, meteringPoint]);
 
@@ -178,6 +180,30 @@ export default function MeteringPointForm() {
                                         </ToggleButtonGroup>
                                         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5, mx: 1.75 }}>
                                             {accountingPointTypeDescriptions[field.state.value]}
+                                        </Typography>
+                                    </Box>
+                                )}
+                            </form.Field>
+
+                            <form.Field name="reading_type">
+                                {(field) => (
+                                    <Box>
+                                        <ToggleButtonGroup
+                                            exclusive
+                                            fullWidth
+                                            value={field.state.value}
+                                            onChange={(_e, value: 'BN01' | 'BN02' | null) => {
+                                                if (value) field.handleChange(value);
+                                            }}
+                                            aria-label="Datahubin lukematyyppi"
+                                        >
+                                            <ToggleButton value="BN01">Mitattu</ToggleButton>
+                                            <ToggleButton value="BN02">Netotettu</ToggleButton>
+                                        </ToggleButtonGroup>
+                                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5, mx: 1.75 }}>
+                                            {field.state.value === 'BN02'
+                                                ? 'Netotetut lukemat ovat saatavilla vain, jos käyttöpaikalla on myös tuotantoa (esim. aurinkopaneelit).'
+                                                : 'Mitatut lukemat. Valitse netotettu, jos käyttöpaikalla on myös tuotantoa.'}
                                         </Typography>
                                     </Box>
                                 )}

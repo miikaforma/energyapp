@@ -5,6 +5,7 @@ import {
   type electricity_observations,
   type contracts,
 } from "@energyapp/generated/client";
+import { type readingType } from "@energyapp/generated/enums";
 import { TimePeriod } from "@energyapp/shared/enums";
 import { meteringPointCode as toMeteringPointCode } from "@energyapp/utils/meteringPointCode";
 import utc from "dayjs/plugin/utc";
@@ -18,13 +19,16 @@ interface UpdateParams {
   meteringPointEAN: string;
   startDate: Dayjs;
   endDate: Dayjs;
+  /** The metering point's reading type: BN01 measured, BN02 netted. */
+  readingType: readingType;
 }
 
 const productType = "8716867000030";
-const readingType = {
-  code: "BN02",
-  value: "100"
-}
+// Datahub's request value for each reading type; the logger stores the code.
+const readingTypeValue: Record<readingType, string> = {
+  BN01: "0",
+  BN02: "100",
+};
 
 /**
  * Fetches readings for one metering point through the FingridDatahubLogger
@@ -36,6 +40,7 @@ export const updateFromDatahub = async ({
   meteringPointEAN,
   startDate,
   endDate,
+  readingType,
 }: UpdateParams & { endpoint: string }): Promise<boolean | "unauthorized"> => {
   console.debug({ meteringPointEAN, startDate, endDate });
 
@@ -51,7 +56,7 @@ export const updateFromDatahub = async ({
     ProductType: productType,
     SettlementRelevant: false,
     ResolutionDuration: timePeriod === TimePeriod.PT1H ? "PT1H" : "PT15M",
-    ReadingType: readingType.value,
+    ReadingType: readingTypeValue[readingType],
   };
   console.debug({ data });
 
@@ -93,6 +98,7 @@ export const recalculateWithContract = async ({
   meteringPointEAN,
   startDate,
   endDate,
+  readingType,
 }: UpdateParams): Promise<RecalculateResult> => {
   console.debug({ meteringPointEAN, startDate, endDate });
 
@@ -107,7 +113,7 @@ export const recalculateWithContract = async ({
         metering_point_ean: meteringPointEAN,
         resolution_duration: timePeriod,
         product_type: productType,
-        reading_type: readingType.code,
+        reading_type: readingType,
       },
     });
 

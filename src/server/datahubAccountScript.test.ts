@@ -27,4 +27,9 @@ describe("datahub account rollout script", { skip: url ? false : "TEST_DATABASE_
       [{ name: "Koti", endpoint: "http://datahub:80", eans: ["ean-1"] }],
     );
   });
+
+  test("existing metering points keep netted readings (reading type migration)", async () => {
+    const point = await db.meteringPoint.findUniqueOrThrow({ where: { metering_point_ean: "ean-1" } });
+    assert.equal(point.reading_type, "BN02");
+  });
 });

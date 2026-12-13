@@ -231,16 +231,18 @@ export const contractRouter = createTRPCRouter({
         postal_code: z.string().optional(),
         post_office: z.string().optional(),
         start_date: z.string().optional(),
+        reading_type: z.enum(["BN01", "BN02"]).optional(),
         // true from the "new metering point" form: an EAN that already
         // exists is refused instead of being treated as an edit.
         isNew: z.boolean().optional(),
       })
     )
     .mutation(async ({ input, ctx }) => {
-      const { isNew, metering_point_ean, type, street_name, building_number, postal_code, post_office, start_date } = input;
+      const { isNew, metering_point_ean, type, street_name, building_number, postal_code, post_office, start_date, reading_type } = input;
       const userId = ctx.session.user.id;
       const meteringPointData = {
         type,
+        reading_type,
         street_name,
         building_number,
         postal_code,

@@ -6,7 +6,7 @@ Steps to take Datahub accounts (#49) to production. Each metering point is fetch
 
 - Back up the production database.
 - Write down the current `DATAHUB_ENDPOINT` value from the production environment. It becomes the first account's URL.
-- Check that the commit you deploy includes `prisma/migrations/20261215000000_datahub_accounts`.
+- Check that the commit you deploy includes `prisma/migrations/20261215000000_datahub_accounts` and `20261216000000_metering_point_reading_type`.
 
 Other services: FingridDatahubLogger reads only named columns of `meteringPoint`, so the new `datahubAccountId` column doesn't affect it. No other service uses `meteringPoint`.
 
@@ -17,7 +17,7 @@ npx prisma migrate status
 npx prisma migrate deploy
 ```
 
-`migrate status` should list only `20261215000000_datahub_accounts` as pending. The migration adds the `datahubAccount` table and `meteringPoint."datahubAccountId"`. Until step 3 links them, metering points are not fetched from Datahub.
+`migrate status` should list only `20261215000000_datahub_accounts` and `20261216000000_metering_point_reading_type` as pending. The first adds the `datahubAccount` table and `meteringPoint."datahubAccountId"`; until step 3 links them, metering points are not fetched from Datahub. The second adds `meteringPoint."reading_type"`: `BN01` measured or `BN02` netted (only sites that also produce get netted readings). Existing points become `BN02`, which is what was fetched for them so far; new points default to `BN01`, and the metering point form changes it.
 
 ## 3. Create the first account and link the metering points
 

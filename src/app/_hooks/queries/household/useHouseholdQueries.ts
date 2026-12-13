@@ -24,3 +24,10 @@ export const useAdminHouseholds = (enabled = true) =>
 
 export const useUnassignedShellys = (enabled = true) =>
   api.admin.unassignedShellys.useQuery(undefined, { enabled, onError: onError("Virhe haettaessa laitteita.") });
+
+export const useCredentials = (householdId: number, enabled = true) =>
+  api.credential.list.useQuery({ householdId }, { enabled, onError: onError("Virhe haettaessa MELCloud-tilejä.") });
+
+/** Asks MELCloud for the account's devices; only fetched while the picker is open. */
+export const useMelcloudAccountDevices = (credentialId: number, enabled: boolean) =>
+  api.credential.accountDevices.useQuery({ credentialId }, { enabled, retry: false, staleTime: 60_000 });

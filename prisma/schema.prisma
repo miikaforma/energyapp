@@ -173,13 +173,37 @@ model serviceAccess {
   customData            Json?
   householdId           Int
   restricted            Boolean         @default(false)
+  credentialId          Int?
   household             household       @relation(fields: [householdId], references: [id])
+  credential            serviceCredential? @relation(fields: [credentialId], references: [id])
   userAccesses          userAccess[]
   resourceGrants        resourceGrant[]
   shellyGroups          shellyGroup[]
 
   @@index([accessId])
   @@index([householdId])
+  @@index([credentialId])
+}
+
+/// A stored cloud login (e.g. one MELCloud account) shared by a household's
+/// data sources. password and token are encrypted ("v1:..."); see
+/// src/server/credentials.ts and docs/adr/0001.
+model serviceCredential {
+  id             Int             @id @default(autoincrement())
+  householdId    Int
+  type           accessType
+  email          String
+  password       String?
+  token          String?
+  tokenExpiresAt DateTime?
+  loginError     String?
+  loginErrorAt   DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  household      household       @relation(fields: [householdId], references: [id])
+  serviceAccesses serviceAccess[]
+
+  @@unique([householdId, type, email])
 }
 
 /// A tenant: owns data sources (serviceAccess). See docs/adr/0001.
@@ -190,6 +214,7 @@ model household {
   updatedAt       DateTime          @updatedAt
   members         householdMember[]
   serviceAccesses serviceAccess[]
+  serviceCredentials serviceCredential[]
 }
 
 model householdMember {

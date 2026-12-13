@@ -27,7 +27,7 @@ const getRole = async (ctx: IContext, householdId: number) =>
     select: { role: true },
   }))?.role ?? null;
 
-const assertManager = async (ctx: IContext, householdId: number) => {
+export const assertManager = async (ctx: IContext, householdId: number) => {
   const role = await getRole(ctx, householdId);
   if (!canManageHousehold(role)) {
     throw new TRPCError({ code: "FORBIDDEN", message: "Vain kotitalouden omistaja tai ylläpitäjä voi tehdä tämän" });
@@ -298,7 +298,12 @@ export const householdRouter = createTRPCRouter({
     .mutation(async ({ input, ctx }) => {
       const source = await ctx.db.serviceAccess.findUnique({
         where: { accessId: input.accessId },
-        select: { householdId: true },
+        select: {
+          householdId: true,
+          credential: {
+            select: { type: true, email: true, password: true, token: true, tokenExpiresAt: true, loginError: true, loginErrorAt: true },
+          },
+        },
       });
       if (!source) throw new TRPCError({ code: "NOT_FOUND", message: "Tietolähdettä ei löytynyt" });
       if (!ctx.isInstanceAdmin) {
@@ -307,7 +312,21 @@ export const householdRouter = createTRPCRouter({
       } else if (!(await ctx.db.household.findUnique({ where: { id: input.householdId } }))) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Kotitaloutta ei löytynyt" });
       }
-      await ctx.db.serviceAccess.update({ where: { accessId: input.accessId }, data: { householdId: input.householdId } });
+      // A stored login belongs to one household: the target gets its own copy
+      // (or reuses one it already has for the same account).
+      let credentialId: number | undefined;
+      if (source.credential && source.householdId !== input.householdId) {
+        const { type, email, ...secret } = source.credential;
+        credentialId = (await ctx.db.serviceCredential.upsert({
+          where: { householdId_type_email: { householdId: input.householdId, type, email } },
+          update: {},
+          create: { householdId: input.householdId, type, email, ...secret },
+        })).id;
+      }
+      await ctx.db.serviceAccess.update({
+        where: { accessId: input.accessId },
+        data: { householdId: input.householdId, ...(credentialId ? { credentialId } : {}) },
+      });
       return { success: true };
     }),
 });

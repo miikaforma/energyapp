@@ -34,15 +34,17 @@ SELECT
 - `20260420000000_homewizard_measurements` with `true`: also check that `accessType` has `HOMEWIZARD` (`SELECT 1 FROM pg_enum WHERE enumlabel = 'HOMEWIZARD'`). If it doesn't, run `ALTER TYPE "accessType" ADD VALUE 'HOMEWIZARD';` first.
 - If `deploy` fails with **P3009** (a failed migration is recorded), mark that migration applied too if its objects exist, then run `deploy` again.
 
-`migrate status` should then list only `20261212000000_households`.
+`migrate status` should then list only `20261212000000_households` and `20261214000000_service_credentials`.
 
-## 3. Apply the households migration
+## 3. Apply the households and credentials migrations
 
 ```
 npx prisma migrate deploy
 ```
 
 It creates one household ("Koti") that owns every data source, and turns every existing `userAccess` row into a resource grant: `MANAGE` for metering points, `CONTROL` for everything else. Nobody's access changes. `userAccess` stays in the database, so the **old app version keeps working** on the migrated database.
+
+The credentials migration (#43) creates one service credential per MELCloud account (household + email) and links the MELCloud data sources to it. The passwords are copied as they are and encrypted by the app on first use (step 6b).
 
 ## 4. Make yourself the owner
 
@@ -92,14 +94,34 @@ Optional env vars: `KEYCLOAK_ADMIN_ROLE` (default `energyapp-admin`) and `HOUSEH
 
 If this step is skipped, the app still works (fail open), but nobody gets the **Ylläpito** tab.
 
+## 6b. Set the credentials key (#43)
+
+Generate a key, separate from the dev one:
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+Add it to the production environment as `CREDENTIALS_KEY`, and store a copy somewhere safe (e.g. your password manager). Without the key the app still runs, but MELCloud logins can't be added or changed; if the key is lost, the stored MELCloud passwords have to be entered again.
+
+After the deploy, the first MELCloud use (the page or the background fetch, ~30 s after start) encrypts the copied passwords and clears the old plaintext copies on `serviceAccess`. To check:
+
+```sql
+SELECT email, left(password, 3) AS prefix, "loginError" FROM "serviceCredential";
+SELECT count(*) FROM "serviceAccess" WHERE type = 'MELCLOUD' AND password IS NOT NULL; -- 0 once encrypted
+```
+
+The background fetch of MELCloud hourly data (#48) runs in the WebSocket server process. Set `MELCLOUD_SYNC=off` to disable it.
+
 ## 7. Deploy the app
 
 Deploy the new image, which runs both processes: the Next app and the WebSocket server. Then click through as yourself and, if you can, as another user: Asetukset → Kotitaloudet (and Ylläpito as admin), the menus, Shelly (devices, groups, schedules), Ruuvi, HomeWizard (including live data), MELCloud, Solarman production, metering points and contracts.
 
-**Rollback:** redeploy the previous app version. The migrated database works with it, so no schema rollback is needed. Grants changed after the rollout won't be visible to the old app, which reads `userAccess`.
+**Rollback:** redeploy the previous app version. The migrated database works with it, so no schema rollback is needed. Grants changed after the rollout won't be visible to the old app, which reads `userAccess`. Once the new version has encrypted the MELCloud logins, the old version can't use them (it reads the cleared plaintext copies on `serviceAccess`); the MELCloud page then shows no new data until you roll forward again.
 
 ## 8. After the rollout
 
 - Remove the `access-id` attribute (and its token mapper) from Keycloak users. The app no longer reads it.
 - Known gap until the notifications redesign (#44): ShellyLogger sends notifications without checking access, so a user whose access is revoked may still get pushes.
 - Later, once nothing reads it: drop the `userAccess` table (in a separate migration).
+- Later, once all MELCloud logins are encrypted: drop the old credential columns (`email`, `password`, `token`, `tokenExpiresAt`, `refreshToken`, `refreshTokenExpiresAt`) from `serviceAccess`.

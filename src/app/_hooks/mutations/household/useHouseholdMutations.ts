@@ -41,3 +41,19 @@ export const useRemoveGrant = () => api.household.removeGrant.useMutation(handle
 export const useAdminCreateHousehold = () => api.admin.createHousehold.useMutation(handlers(useRefresh(), "Kotitalous luotu"));
 export const useAdminSetOwner = () => api.admin.setOwner.useMutation(handlers(useRefresh(), "Omistaja lisätty"));
 export const useAssignShelly = () => api.admin.assignShelly.useMutation(handlers(useRefresh(), "Laite lisätty kotitalouteen"));
+
+const useRefreshCredentials = () => {
+  const utils = api.useUtils();
+  return () => {
+    void utils.credential.invalidate();
+    void utils.household.invalidate();
+    void utils.melCloud.invalidate();
+  };
+};
+
+// connectMelcloud shows its result (the device list) instead of a toast.
+export const useConnectMelcloud = () =>
+  api.credential.connectMelcloud.useMutation({ onSuccess: useRefreshCredentials(), onError: handlers(() => undefined, "").onError });
+export const useAddMelcloudDevices = () => api.credential.addMelcloudDevices.useMutation(handlers(useRefreshCredentials(), "Laitteet lisätty"));
+export const useUpdateCredentialPassword = () => api.credential.updatePassword.useMutation(handlers(useRefreshCredentials(), "Salasana tallennettu"));
+export const useRemoveCredential = () => api.credential.remove.useMutation(handlers(useRefreshCredentials(), "MELCloud-tili poistettu"));

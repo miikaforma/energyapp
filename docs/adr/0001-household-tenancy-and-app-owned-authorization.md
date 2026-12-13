@@ -51,8 +51,12 @@ Problems:
 
 ### Data sources and credentials
 
-- Credentials in `serviceAccess` are encrypted at rest with AES-GCM, using a key from an env var that the collectors also have. The API never returns them; the UI shows only "set / not set". They are checked with a real login to the provider on save.
-- Rollout: encrypted columns are added next to the plaintext ones, the app writes both, collectors switch to the encrypted ones, then the plaintext columns are dropped.
+- A cloud login is a **service credential** (`serviceCredential`: household, type, email, password, cached token, login error). Data sources point to it with `serviceAccess.credentialId`, so one account's password is stored and changed in one place. Moving a data source to another household gives the target household its own copy of the credential.
+- Passwords and cached tokens are encrypted at rest with AES-256-GCM, using the env var `CREDENTIALS_KEY` (32 random bytes, base64). Values are stored as `v1:…`, so a second key can be added later; there's no rotation tooling yet. Emails stay plaintext. Without the key the app still runs, but credentials can't be added or changed. Losing the key means re-entering the passwords.
+- The API never returns passwords; the UI shows only "set / not set". They are checked with a real login to the provider on save.
+- Only energyapp reads MELCloud credentials (MELCloudLogger uses its own, from its env), so no side-by-side column rollout is needed: the migration copies the existing per-device logins into credentials as they are, and the app encrypts each one on first use and clears the old copies on `serviceAccess`. A later migration drops the old credential columns from `serviceAccess`.
+- A login the provider refuses is stored on the credential, and nothing uses it until someone saves a working password, because MELCloud locks accounts after repeated failures. Network and server errors are just retried later.
+- MELCloud hourly data is fetched in the background (#48): the WebSocket server process runs a job at startup and every 6 hours that fetches, one request at a time, the days of the last 13 (plus today) that aren't stored completely, for every active MELCloud data source. `MELCLOUD_SYNC=off` disables it.
 - Self-service in v1: **MELCloud only**, because it is the only integration that uses plain cloud credentials.
 - Shelly devices publish to our own MQTT broker, so a device ID proves nothing. Devices that have published but have no `serviceAccess` row appear in an **unassigned devices** list that only the instance admin sees, and the admin assigns them to a household.
 - HomeWizard, Sofar ("Solarman") and Ruuvi data sources are still created by the admin. Their collectors read device config from their own settings.
@@ -67,7 +71,7 @@ Problems:
 
 1. **Foundation**: schema, `user_effective_access` view, `authz` module and tests, migration, routers switched, Keycloak sync removed. Users see no change.
 2. **Households UI**: Keycloak Admin API admin check, household creation and members, resource grants, restricted flag, move action, unassigned Shelly devices.
-3. **Self-service data sources**: credential encryption with both column sets, collector updates, MELCloud add/edit.
+3. **Self-service data sources**: service credentials with encryption, MELCloud add/edit, and the MELCloud background fetch (#48).
 
 ## Consequences
 

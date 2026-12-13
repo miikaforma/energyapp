@@ -12,6 +12,14 @@ INSERT INTO "serviceAccess" ("accessId", "accessName", "type", "updatedAt") VALU
   ('ean-1', 'Koti', 'METERING_POINT', CURRENT_TIMESTAMP),
   ('unused', 'Nobody has this', 'RUUVI', CURRENT_TIMESTAMP);
 
+-- MELCloud devices with per-device copies of the login (pre-#43), checked by
+-- src/server/serviceCredentialsMigration.test.ts: 1001 and 1002 share an
+-- account, and 1001 has the freshest cached token.
+INSERT INTO "serviceAccess" ("accessId", "accessName", "type", "email", "password", "token", "tokenExpiresAt", "updatedAt") VALUES
+  ('1001', 'Olohuone', 'MELCLOUD', 'heat@test', 'secret-1', 'token-new', '2099-01-01', CURRENT_TIMESTAMP),
+  ('1002', 'Makuuhuone', 'MELCLOUD', 'heat@test', 'secret-1', 'token-old', '2020-01-01', CURRENT_TIMESTAMP),
+  ('1003', 'Mökki', 'MELCLOUD', 'cabin@test', 'secret-2', NULL, NULL, CURRENT_TIMESTAMP);
+
 INSERT INTO "userAccess" ("accessId", "type", "userId", "updatedAt") VALUES
   ('shelly-1', 'SHELLY', 'owner', CURRENT_TIMESTAMP),
   ('shelly-2', 'SHELLY', 'owner', CURRENT_TIMESTAMP),

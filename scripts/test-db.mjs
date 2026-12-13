@@ -50,13 +50,15 @@ try {
   }
   psql("prisma/scripts_manual/household_owner.sql", ["-v", "owner_email=owner@test"]);
 
-  // The migration test must see the seeded data before the authz tests
+  // The migration tests must see the seeded data before the authz tests
   // truncate it (node --test sorts files, so run them as separate steps).
   status = 0;
   for (const file of [
     "src/server/householdsMigration.test.ts",
+    "src/server/serviceCredentialsMigration.test.ts",
     "src/server/authz.test.ts",
     "src/server/api/routers/household.test.ts",
+    "src/server/api/routers/credential.test.ts",
   ]) {
     // --test-force-exit: the app's modules keep connections open (e.g. the
     // HomeWizard LISTEN client). The timeout turns any hang into a failure.

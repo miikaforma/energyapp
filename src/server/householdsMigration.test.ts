@@ -28,7 +28,7 @@ describe("households migration", { skip: url ? false : "TEST_DATABASE_URL not se
     const households = await db.household.findMany();
     assert.equal(households.length, 1);
     const sources = await db.serviceAccess.findMany({ select: { householdId: true } });
-    assert.equal(sources.length, 4);
+    assert.equal(sources.length, 7);
     assert.ok(sources.every((source) => source.householdId === households[0]!.id));
   });
 
@@ -37,6 +37,7 @@ describe("households migration", { skip: url ? false : "TEST_DATABASE_URL not se
     assert.deepEqual(members, [{ userId: "owner", role: "OWNER" }]);
     assert.equal(await db.resourceGrant.count({ where: { userId: "owner" } }), 0);
     assert.deepEqual(await effective("owner"), [
+      "1001:MANAGE", "1002:MANAGE", "1003:MANAGE",
       "ean-1:MANAGE", "shelly-1:MANAGE", "shelly-2:MANAGE", "unused:MANAGE",
     ]);
   });

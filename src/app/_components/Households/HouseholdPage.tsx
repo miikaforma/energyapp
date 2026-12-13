@@ -9,6 +9,7 @@ import { useHousehold, useHouseholds } from '@energyapp/app/_hooks/queries/house
 import { useDeleteHousehold, useRenameHousehold } from '@energyapp/app/_hooks/mutations/household/useHouseholdMutations';
 import MembersSection from './MembersSection';
 import SourceCard from './SourceCard';
+import MelcloudAccountsSection from './MelcloudAccountsSection';
 import { roleLabels } from './household-display';
 
 export default function HouseholdPage({ householdId }: { householdId: number }) {
@@ -122,6 +123,8 @@ export default function HouseholdPage({ householdId }: { householdId: number }) 
                     )}
                 </Box>
             </Box>
+
+            {isManager && <MelcloudAccountsSection householdId={household.id} />}
         </Box>
     );
 }

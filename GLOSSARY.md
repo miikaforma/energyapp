@@ -12,6 +12,7 @@ See [ADR-0001](docs/adr/0001-household-tenancy-and-app-owned-authorization.md).
 - **Data source**: one `serviceAccess` row, for example a Shelly device, MELCloud account, HomeWizard meter, Ruuvi tag or metering point. Belongs to exactly one household. _Avoid:_ service access, device (when a metering point or account is meant).
 - **Access level**: `VIEW` (read measurements) < `CONTROL` (change schedules, own notification preferences) < `MANAGE` (edit credentials, share, move, remove).
 - **Resource grant**: gives one user an access level on one data source, in addition to any membership. Grants only add access. _Avoid:_ user access (the old `userAccess` table).
+- **Service credential**: a stored cloud login (e.g. one MELCloud account) owned by a household and shared by its data sources. The password and cached token are encrypted with `CREDENTIALS_KEY`. _Avoid:_ account (alone), credentials on the data source.
 - **Restricted**: a flag on a data source. Only the household's `OWNER`/`ADMIN` and users with a resource grant can access it.
 - **Effective access**: the access level a user actually has on a data source, combining role, restricted and grants. Exposed by the `user_effective_access` view.
 - **Selected household**: the household whose data the data pages currently show, chosen with the household selector (only shown to users with access in more than one household).

@@ -35,6 +35,10 @@ export const env = createEnv({
     KEYCLOAK_ADMIN_ROLE: z.string().default("energyapp-admin"),
     // Who may create households: only the instance admin, or any user.
     HOUSEHOLD_CREATION: z.enum(["ADMIN_ONLY", "ANY_USER"]).default("ADMIN_ONLY"),
+    // 32 random bytes, base64. Encrypts stored cloud passwords and tokens.
+    CREDENTIALS_KEY: z.string().optional(),
+    // Background fetch of MELCloud hourly data (#48).
+    MELCLOUD_SYNC: z.enum(["on", "off"]).default("on"),
 
     ENTSOE_ENDPOINT: z.string().url(),
     WATTIVAHTI_ENDPOINT: z.string().url(),
@@ -72,6 +76,8 @@ export const env = createEnv({
     KEYCLOAK_ISSUER: process.env.KEYCLOAK_ISSUER,
     KEYCLOAK_ADMIN_ROLE: process.env.KEYCLOAK_ADMIN_ROLE,
     HOUSEHOLD_CREATION: process.env.HOUSEHOLD_CREATION,
+    CREDENTIALS_KEY: process.env.CREDENTIALS_KEY,
+    MELCLOUD_SYNC: process.env.MELCLOUD_SYNC,
     ENTSOE_ENDPOINT: process.env.ENTSOE_ENDPOINT,
     WATTIVAHTI_ENDPOINT: process.env.WATTIVAHTI_ENDPOINT,
     DATAHUB_ENDPOINT: process.env.DATAHUB_ENDPOINT,

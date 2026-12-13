@@ -10,6 +10,13 @@ Tried on the dev database (`electricity_test`) on 2026-12-13.
 - Write down the email of your `user` row (the address Keycloak gives at sign-in) and of anyone who should be `ADMIN` (they can change device images and create metering points).
 - Check that the commit you deploy includes `prisma/migrations/20261212000000_households`.
 
+### Other services on the same database (checked 2026-12-13)
+
+The migrations only add tables and columns; nothing existing is renamed or dropped. Of the collectors, only ShellyLogger touches energyapp's tables: it reads `serviceAccess` (`accessId`, `accessName`, `type`, `id`) and `_serviceAccessToshellyGroup`, and updates `serviceAccess."customData"`. All unchanged. ShellyLogger also sends the Shelly push notifications from `user_shelly_notification_preference`, `"userPushSubscription"` and its own `shelly_*` tables, and DayAheadPrices sends the spot-price pushes from `"userPushSubscription"`; the migrations don't touch those tables, so both keep working (and still send without checking access, #44). FingridDatahubLogger only reads `meteringPoint` (unchanged). Apart from that, CBaseLogger, DayAheadPrices (prices), ENTSO-ELogger, FingridLogger, HomeWizardLogger, MELCloudLogger, RuuviIngestor, SofarKTLXLogger, SolarmanLogger and WattiVahtiLogger only use their own tables.
+
+- `serviceAccess."householdId"` is now required, so a hand-written `INSERT INTO "serviceAccess"` must give it (e.g. `1`), or it fails. No collector inserts rows.
+- Not checked: the old `electricity-viewer-backend` / `electricity-viewer` (to be removed), and any Grafana dashboards or Home Assistant integrations that query this database. Since nothing is dropped or renamed, they can only break if they insert into `serviceAccess` or read its credential columns (`email`, `password`, `token`) for MELCloud, which are cleared after the rollout.
+
 ## 2. Bring the migration history up to date
 
 Collectors (e.g. ShellyLogger's `02_shelly_state_and_notifications.sql`, HomeWizardLogger's `01_Initial.sql`) create some of the same objects as energyapp's migrations, so production may have objects that Prisma never recorded as applied. Dev had this problem.

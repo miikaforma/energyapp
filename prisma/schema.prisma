@@ -215,6 +215,22 @@ model household {
   members         householdMember[]
   serviceAccesses serviceAccess[]
   serviceCredentials serviceCredential[]
+  datahubSync     householdDatahubSync?
+}
+
+/// A household's automatic Datahub fetch (#51). No row: every 6 hours.
+model householdDatahubSync {
+  householdId   Int             @id
+  mode          datahubSyncMode @default(INTERVAL)
+  intervalHours Int             @default(6)
+  /// Fixed times of day, "HH:MM" in Europe/Helsinki, for mode TIMES.
+  times         String[]        @default([])
+  lastRunAt     DateTime?
+  lastSuccessAt DateTime?
+  lastError     String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  household     household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
 }
 
 model householdMember {
@@ -449,6 +465,8 @@ model datahubAccount {
   id             Int             @id @default(autoincrement())
   name           String          @unique
   endpoint       String
+  /// Set when the logger answers 401 (a new InitialLogin is needed); cleared on the next success (#51).
+  loginRequiredAt DateTime?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   meteringPoints meteringPoint[]
@@ -1240,6 +1258,12 @@ view homewizard_p1y {
   sample_count           BigInt?
 
   @@unique([unique_id, bucket])
+}
+
+enum datahubSyncMode {
+  OFF
+  INTERVAL
+  TIMES
 }
 
 /// Datahub reading type: BN01 measured ("0"), BN02 netted ("100", sites that also produce).

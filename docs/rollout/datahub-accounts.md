@@ -6,7 +6,7 @@ Steps to take Datahub accounts (#49) to production. Each metering point is fetch
 
 - Back up the production database.
 - Write down the current `DATAHUB_ENDPOINT` value from the production environment. It becomes the first account's URL.
-- Check that the commit you deploy includes `prisma/migrations/20261215000000_datahub_accounts` and `20261216000000_metering_point_reading_type`.
+- Check that the commit you deploy includes `prisma/migrations/20261215000000_datahub_accounts`, `20261216000000_metering_point_reading_type` and `20261217000000_datahub_sync`.
 
 Other services: FingridDatahubLogger reads only named columns of `meteringPoint`, so the new `datahubAccountId` column doesn't affect it. No other service uses `meteringPoint`.
 
@@ -17,7 +17,7 @@ npx prisma migrate status
 npx prisma migrate deploy
 ```
 
-`migrate status` should list only `20261215000000_datahub_accounts` and `20261216000000_metering_point_reading_type` as pending. The first adds the `datahubAccount` table and `meteringPoint."datahubAccountId"`; until step 3 links them, metering points are not fetched from Datahub. The second adds `meteringPoint."reading_type"`: `BN01` measured or `BN02` netted (only sites that also produce get netted readings). Existing points become `BN02`, which is what was fetched for them so far; new points default to `BN01`, and the metering point form changes it.
+`migrate status` should list only `20261215000000_datahub_accounts`, `20261216000000_metering_point_reading_type` and `20261217000000_datahub_sync` as pending. The first adds the `datahubAccount` table and `meteringPoint."datahubAccountId"`; until step 3 links them, metering points are not fetched from Datahub. The second adds `meteringPoint."reading_type"`: `BN01` measured or `BN02` netted (only sites that also produce get netted readings). Existing points become `BN02`, which is what was fetched for them so far; new points default to `BN01`, and the metering point form changes it. The third adds `householdDatahubSync` (each household's automatic fetch schedule and status; no row means every 6 hours) and `datahubAccount."loginRequiredAt"`.
 
 ## 3. Create the first account and link the metering points
 
@@ -64,6 +64,16 @@ WHERE w."type" IN ('WATTIVAHTI_CONSUMPTION', 'WATTIVAHTI_PRODUCTION')
 
 For a row it returns, add the metering point (Asetukset → Mittapaikat) in that household before deploying.
 
+## 3c. Turn on the automatic fetch (#51)
+
+The background fetch runs in the WebSocket server process and is off by default. Add to the production environment:
+
+```
+DATAHUB_SYNC=on
+```
+
+Every household then fetches its linked metering points on its own schedule (default every 6 hours; Asetukset → Kotitaloudet → the household → Datahub-haku). Each run fetches from 2 days back, or further back to the latest stored reading after an outage, or to the oldest reading in the last 31 days that isn't final yet (at most 3 months). A run whose fetches failed (logger down, expired login) is tried again after 30 minutes. Run it in one environment only: if dev and production share a logger, leave it off in dev.
+
 ## 4. Deploy the app
 
 Deploy the new image. Then check:
@@ -72,6 +82,7 @@ Deploy the new image. Then check:
 - **Asetukset → Mittapaikat** shows "Datahub-tili: <name>" on each metering point.
 - **Kulutus** and **Tuotanto** show the same data as before, now under `/consumptions/datahub` and `/productions/datahub` (old `/wattivahti/` links redirect). With several consumption points in a household, a picker above the page chooses the point.
 - The update button on a consumption page still fetches data.
+- A minute after start, the WebSocket server logs `Datahub background sync started`, and after the first run `Datahub sync done: ...`. The household page's Datahub-haku section shows the time of the last run.
 
 **Rollback:** redeploy the previous app version. It reads `DATAHUB_ENDPOINT`, so keep that in the environment until you're sure you won't roll back; the new version ignores it. The new table and column don't affect the old version.
 

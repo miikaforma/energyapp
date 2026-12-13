@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Box, Button, MenuItem, Paper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, MenuItem, Paper, TextField, Typography } from '@mui/material';
+import dayjs from 'dayjs';
 import { useDatahubAccounts, useDatahubMeteringPoints } from '@energyapp/app/_hooks/queries/household/useHouseholdQueries';
 import {
     useCreateDatahubAccount,
@@ -17,7 +18,7 @@ import { accountingPointTypeLabels, formatEan } from '@energyapp/app/_components
 const sectionSx = { p: { xs: 1.5, sm: 2 }, borderRadius: 1 } as const;
 const rowSx = { py: 1, borderBottom: '1px solid', borderColor: 'divider' } as const;
 
-type Account = { id: number; name: string; endpoint: string; meteringPointCount: number };
+type Account = { id: number; name: string; endpoint: string; loginRequiredAt: Date | null; meteringPointCount: number };
 
 function AccountForm({ initial, submitLabel, busy, onSubmit, onCancel }: {
     initial?: { name: string; endpoint: string };
@@ -82,6 +83,12 @@ function AccountRow({ account }: { account: Account }) {
                     </Box>
                 )}
             </Box>
+            {account.loginRequiredAt && (
+                <Alert severity="warning" sx={{ mt: 1 }}>
+                    Vaatii uuden kirjautumisen {dayjs(account.loginRequiredAt).format('D.M.YYYY HH:mm')} alkaen: aja InitialLogin, vaihda loggerin cookies.txt ja käynnistä se uudelleen.
+                    Tila poistuu, kun seuraava haku onnistuu.
+                </Alert>
+            )}
             {editing && (
                 <AccountForm
                     initial={account}

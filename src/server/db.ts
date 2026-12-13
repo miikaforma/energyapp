@@ -14,8 +14,11 @@ export const db =
   globalForPrisma.prisma ??
   new PrismaClient({
     adapter,
+    // Every query is logged only with PRISMA_LOG_QUERIES=on: it drowns out everything else.
     log:
-      env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
+      env.NODE_ENV !== "development" ? ["error"]
+        : env.PRISMA_LOG_QUERIES === "on" ? ["query", "error", "warn"]
+          : ["error", "warn"],
   });
 
 if (env.NODE_ENV !== "production") globalForPrisma.prisma = db;

@@ -37,3 +37,6 @@ export const useCredentials = (householdId: number, enabled = true) =>
 /** Asks MELCloud for the account's devices; only fetched while the picker is open. */
 export const useMelcloudAccountDevices = (credentialId: number, enabled: boolean) =>
   api.credential.accountDevices.useQuery({ credentialId }, { enabled, retry: false, staleTime: 60_000 });
+
+export const useDatahubSync = (householdId: number, enabled = true) =>
+  api.datahubSync.get.useQuery({ householdId }, { enabled, onError: onError("Virhe haettaessa Datahub-haun asetuksia.") });

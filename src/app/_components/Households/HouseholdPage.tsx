@@ -10,6 +10,7 @@ import { useDeleteHousehold, useRenameHousehold } from '@energyapp/app/_hooks/mu
 import MembersSection from './MembersSection';
 import SourceCard from './SourceCard';
 import MelcloudAccountsSection from './MelcloudAccountsSection';
+import DatahubSyncSection from './DatahubSyncSection';
 import { roleLabels } from './household-display';
 
 export default function HouseholdPage({ householdId }: { householdId: number }) {
@@ -123,6 +124,8 @@ export default function HouseholdPage({ householdId }: { householdId: number }) 
                     )}
                 </Box>
             </Box>
+
+            {household.role && <DatahubSyncSection householdId={household.id} />}
 
             {isManager && <MelcloudAccountsSection householdId={household.id} />}
         </Box>

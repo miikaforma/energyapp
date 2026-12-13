@@ -248,7 +248,7 @@ describe("household and admin routers", { skip: url ? false : "TEST_DATABASE_URL
       { ean: "ean2", type: "AG01", householdName: "Koti", datahubAccountId: id },
     ]);
     assert.deepEqual(await call("boss").admin.datahubAccounts(), [
-      { id, name: "Miika", endpoint: "http://logger-1:80", meteringPointCount: 1 },
+      { id, name: "Miika", endpoint: "http://logger-1:80", loginRequiredAt: null, meteringPointCount: 1 },
     ]);
 
     // The household sees the account's name, never its URL.

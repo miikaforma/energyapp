@@ -71,3 +71,10 @@ export const useConnectMelcloud = () =>
 export const useAddMelcloudDevices = () => api.credential.addMelcloudDevices.useMutation(handlers(useRefreshCredentials(), "Laitteet lisätty"));
 export const useUpdateCredentialPassword = () => api.credential.updatePassword.useMutation(handlers(useRefreshCredentials(), "Salasana tallennettu"));
 export const useRemoveCredential = () => api.credential.remove.useMutation(handlers(useRefreshCredentials(), "MELCloud-tili poistettu"));
+
+const useRefreshDatahubSync = () => {
+  const utils = api.useUtils();
+  return () => void utils.datahubSync.invalidate();
+};
+
+export const useSetDatahubSync = () => api.datahubSync.set.useMutation(handlers(useRefreshDatahubSync(), "Datahub-haun asetukset tallennettu"));

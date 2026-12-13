@@ -115,7 +115,7 @@ export const adminRouter = createTRPCRouter({
   datahubAccounts: adminProcedure.query(async ({ ctx }) => {
     const accounts = await ctx.db.datahubAccount.findMany({
       orderBy: { name: "asc" },
-      select: { id: true, name: true, endpoint: true, _count: { select: { meteringPoints: true } } },
+      select: { id: true, name: true, endpoint: true, loginRequiredAt: true, _count: { select: { meteringPoints: true } } },
     });
     return accounts.map(({ _count, ...account }) => ({ ...account, meteringPointCount: _count.meteringPoints }));
   }),

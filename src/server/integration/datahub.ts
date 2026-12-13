@@ -41,7 +41,8 @@ export const updateFromDatahub = async ({
   startDate,
   endDate,
   readingType,
-}: UpdateParams & { endpoint: string }): Promise<boolean | "unauthorized"> => {
+  wholeMonths = true,
+}: UpdateParams & { endpoint: string; wholeMonths?: boolean }): Promise<boolean | "unauthorized"> => {
   console.debug({ meteringPointEAN, startDate, endDate });
 
   if (timePeriod !== TimePeriod.PT1H && timePeriod !== TimePeriod.PT15M) {
@@ -50,8 +51,9 @@ export const updateFromDatahub = async ({
 
   const data = {
     MeteringPointEAN: meteringPointEAN,
-    PeriodStartTS: getStartDate(startDate),
-    PeriodEndTS: getEndDate(endDate),
+    // The buttons fetch whole months; the background sync exactly its window (#51).
+    PeriodStartTS: wholeMonths ? getStartDate(startDate) : toDatahubTime(startDate),
+    PeriodEndTS: wholeMonths ? getEndDate(endDate) : toDatahubTime(endDate),
     UnitType: "kWh",
     ProductType: productType,
     SettlementRelevant: false,
@@ -222,6 +224,8 @@ export const recalculateWithContract = async ({
     return "failed";
   }
 };
+
+const toDatahubTime = (time: Dayjs): string => dayjs(time).utc().format("YYYY-MM-DDTHH:mm:ss.SSS[Z]");
 
 const getStartDate = (time: Dayjs): string => {
   const newTime = dayjs(time).tz("Europe/Helsinki").startOf("month").utc();

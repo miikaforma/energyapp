@@ -39,6 +39,10 @@ export const env = createEnv({
     CREDENTIALS_KEY: z.string().optional(),
     // Background fetch of MELCloud hourly data (#48).
     MELCLOUD_SYNC: z.enum(["on", "off"]).default("on"),
+    // Automatic Datahub fetch per household schedule (#51); off unless switched on.
+    DATAHUB_SYNC: z.enum(["on", "off"]).default("off"),
+    // Log every Prisma query in development (noisy).
+    PRISMA_LOG_QUERIES: z.enum(["on", "off"]).default("off"),
 
     ENTSOE_ENDPOINT: z.string().url(),
 
@@ -76,6 +80,8 @@ export const env = createEnv({
     HOUSEHOLD_CREATION: process.env.HOUSEHOLD_CREATION,
     CREDENTIALS_KEY: process.env.CREDENTIALS_KEY,
     MELCLOUD_SYNC: process.env.MELCLOUD_SYNC,
+    DATAHUB_SYNC: process.env.DATAHUB_SYNC,
+    PRISMA_LOG_QUERIES: process.env.PRISMA_LOG_QUERIES,
     ENTSOE_ENDPOINT: process.env.ENTSOE_ENDPOINT,
     VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
     VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,

@@ -11,6 +11,8 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
   const { db } = await import("@energyapp/server/db");
   const { setKeycloakStatusSourceForTests } = await import("@energyapp/server/userStatus");
   const { refreshContinuousAggregates } = await import("@energyapp/server/integration/datahub");
+  const { syncDatahub } = await import("@energyapp/server/datahubSync");
+  const dayjs = (await import("dayjs")).default;
 
   // Fake FingridDatahubLogger instances: /ok answers 200, /expired 401 (login required).
   const requests: { path: string; ean: string; readingType: string }[] = [];
@@ -63,7 +65,7 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
   beforeEach(async () => {
     await db.$executeRawUnsafe(
       `TRUNCATE "resourceGrant", "householdMember", "contracts", electricity_observations, energies, "meteringPoint",
-        "datahubAccount", "serviceAccess", "household", "session", "account", "user" RESTART IDENTITY CASCADE`,
+        "datahubAccount", "householdDatahubSync", "serviceAccess", "household", "session", "account", "user" RESTART IDENTITY CASCADE`,
     );
     requests.length = 0;
     setKeycloakStatusSourceForTests(async () => ({ state: "unknown" }));
@@ -192,5 +194,94 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
     // A user without metering points sees nothing.
     await db.user.create({ data: { id: "stranger", email: "stranger@test" } });
     assert.deepEqual((await call("stranger").datahub.getConsumptions({ timePeriod: "PT1H" as never, ...range })).consumptions, []);
+  });
+
+  test("an account needs a login after a 401 until a fetch works again", async () => {
+    const home = await db.household.create({ data: { name: "Koti", members: { create: { userId: "owner", role: "OWNER" } } } });
+    const account = await db.datahubAccount.create({ data: { name: "Miika", endpoint: `${base}/expired` } });
+    await point("ean1", home.id, account.id);
+
+    await call("owner").fingrid.updateDatahub({ timePeriod: "PT1H" as never, ...range });
+    const failedAt = (await db.datahubAccount.findUniqueOrThrow({ where: { id: account.id } })).loginRequiredAt;
+    assert.ok(failedAt);
+    // Still expired: the first time is kept.
+    await call("owner").fingrid.updateDatahub({ timePeriod: "PT1H" as never, ...range });
+    assert.deepEqual((await db.datahubAccount.findUniqueOrThrow({ where: { id: account.id } })).loginRequiredAt, failedAt);
+
+    // cookies.txt replaced: the next fetch clears it.
+    await db.datahubAccount.update({ where: { id: account.id }, data: { endpoint: `${base}/ok` } });
+    await call("owner").fingrid.updateDatahub({ timePeriod: "PT1H" as never, ...range });
+    assert.equal((await db.datahubAccount.findUniqueOrThrow({ where: { id: account.id } })).loginRequiredAt, null);
+  });
+
+  test("the background sync runs due households point by point and records their status", async () => {
+    const now = dayjs("2026-12-14T10:00:00Z");
+    const household = (name: string) => db.household.create({ data: { name, members: { create: { userId: "owner", role: "OWNER" } } } });
+    const home = await household("Koti");
+    const cabin = await household("Mökki");
+    const flat = await household("Asunto");
+    const account = await db.datahubAccount.create({ data: { name: "Miika", endpoint: `${base}/ok` } });
+    await point("ean1", home.id, account.id);
+    await point("ean2", home.id, account.id);
+    await point("ean3", home.id, null); // unlinked: not fetched
+    await point("ean4", cabin.id, account.id);
+    await point("ean5", flat.id, account.id);
+    await db.householdDatahubSync.create({ data: { householdId: cabin.id, mode: "OFF" } });
+    // Ran successfully an hour ago: not due for 6 hours.
+    const hourAgo = now.subtract(1, "hour").toDate();
+    await db.householdDatahubSync.create({ data: { householdId: flat.id, lastRunAt: hourAgo, lastSuccessAt: hourAgo } });
+    // ean1's last reading is a week old (an outage), so its window starts there.
+    await reading("ean1", "2026-12-07T10:00:00Z");
+
+    const calls: { ean: string; start: string; wholeMonths?: boolean }[] = [];
+    const summary = await syncDatahub(db, {
+      now,
+      update: async (_db, points, options) => {
+        calls.push({ ean: points[0]!.ean, start: options.startDate.toISOString(), wholeMonths: options.wholeMonths });
+        return points.map((p) => ({ ...p, accountName: "Miika", status: p.ean === "ean2" ? ("login_required" as const) : ("ok" as const) }));
+      },
+    });
+
+    assert.deepEqual(summary, { households: 1, points: 2, problems: 1 });
+    assert.deepEqual(calls, [
+      { ean: "ean1", start: "2026-12-06T22:00:00.000Z", wholeMonths: false }, // 7.12. 00:00 Helsinki
+      { ean: "ean2", start: "2026-09-13T21:00:00.000Z", wholeMonths: false }, // no readings: 3 months back
+    ]);
+    const status = await db.householdDatahubSync.findUniqueOrThrow({ where: { householdId: home.id } });
+    assert.equal(status.lastRunAt?.toISOString(), now.toISOString());
+    assert.equal(status.lastSuccessAt, null);
+    assert.equal(status.lastError, "Paikka ean2: Datahub-tilin Miika kirjautuminen vanhentunut");
+
+    // The expired login is retried after 30 minutes, not right away.
+    assert.equal((await syncDatahub(db, { now: now.add(10, "minute"), update: async () => [] })).households, 0);
+    assert.equal((await syncDatahub(db, { now: now.add(30, "minute"), update: async (_db, points) => points.map((p) => ({ ...p, accountName: "Miika", status: "ok" as const })) })).households, 1);
+    assert.ok((await db.householdDatahubSync.findUniqueOrThrow({ where: { householdId: home.id } })).lastSuccessAt);
+  });
+
+  test("members see the sync settings, only the owner or admin changes them", async () => {
+    await db.user.create({ data: { id: "member", email: "member@test" } });
+    const home = await db.household.create({
+      data: { name: "Koti", members: { create: [{ userId: "owner", role: "OWNER" }, { userId: "member", role: "MEMBER" }] } },
+    });
+    const account = await db.datahubAccount.create({ data: { name: "Miika", endpoint: `${base}/ok`, loginRequiredAt: new Date() } });
+    await point("ean1", home.id, account.id);
+    await point("ean2", home.id, null);
+
+    const seen = await call("member").datahubSync.get({ householdId: home.id });
+    assert.deepEqual(
+      { mode: seen.mode, intervalHours: seen.intervalHours, canEdit: seen.canEdit, unlinked: seen.unlinkedCount, accounts: seen.accounts.map((a) => [a.name, Boolean(a.loginRequiredAt)]) },
+      { mode: "INTERVAL", intervalHours: 6, canEdit: false, unlinked: 1, accounts: [["Miika", true]] },
+    );
+    await assert.rejects(
+      call("member").datahubSync.set({ householdId: home.id, mode: "OFF", intervalHours: 6, times: [] }),
+      (error: { code?: string }) => error.code === "FORBIDDEN",
+    );
+    await assert.rejects(
+      call("owner").datahubSync.set({ householdId: home.id, mode: "TIMES", intervalHours: 6, times: [] }),
+      (error: { code?: string }) => error.code === "BAD_REQUEST",
+    );
+    await call("owner").datahubSync.set({ householdId: home.id, mode: "TIMES", intervalHours: 6, times: ["13:00", "07:00", "07:00"] });
+    assert.deepEqual((await call("owner").datahubSync.get({ householdId: home.id })).times, ["07:00", "13:00"]);
+    await assert.rejects(call("stranger-less").datahubSync.get({ householdId: home.id }), (error: { code?: string }) => error.code === "NOT_FOUND");
   });
 });

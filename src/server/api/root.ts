@@ -15,6 +15,7 @@ import { contractRouter } from "@energyapp/server/api/routers/contract";
 import { householdRouter } from "@energyapp/server/api/routers/household";
 import { adminRouter } from "@energyapp/server/api/routers/admin";
 import { credentialRouter } from "@energyapp/server/api/routers/credential";
+import { datahubSyncRouter } from "@energyapp/server/api/routers/datahubSync";
 
 /**
  * This is the primary router for your server.
@@ -38,6 +39,7 @@ export const appRouter = createTRPCRouter({
   household: householdRouter,
   admin: adminRouter,
   credential: credentialRouter,
+  datahubSync: datahubSyncRouter,
 });
 
 // export type definition of API

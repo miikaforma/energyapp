@@ -80,12 +80,19 @@ export const updateFromDatahub = async ({
   }
 };
 
+/**
+ * Outcome of recalculating one metering point: `no_data` when there are no
+ * readings in the range, `missing_contract` when some readings had no contract
+ * (those are skipped, the rest are written).
+ */
+export type RecalculateResult = "ok" | "no_data" | "missing_contract" | "failed";
+
 export const recalculateWithContract = async ({
   timePeriod,
   meteringPointEAN,
   startDate,
   endDate,
-}: UpdateParams): Promise<boolean> => {
+}: UpdateParams): Promise<RecalculateResult> => {
   console.debug({ meteringPointEAN, startDate, endDate });
 
   try {
@@ -104,7 +111,7 @@ export const recalculateWithContract = async ({
     });
 
     if (!observations.length) {
-      return false;
+      return "no_data";
     }
 
     // Get contracts from the database
@@ -118,7 +125,7 @@ export const recalculateWithContract = async ({
     });
 
     if (!contracts.length) {
-      return false;
+      return "missing_contract";
     }
 
     // Get spot prices from the database
@@ -133,6 +140,7 @@ export const recalculateWithContract = async ({
 
     const pointTypes: string[] = [];
     const data: energies[] = [];
+    let missingContract = 0;
     for (const observation of observations) {
       // observation.metering_point_ean is GSRN ID: 64YYYYYYY VVVVVVVV T
       // 64YYYYYYY = GS1 company ID (9 digits)
@@ -153,10 +161,8 @@ export const recalculateWithContract = async ({
       );
 
       if (!contract) {
-        console.error(
-          `No contract found for metering point ${meteringPointCode} at ${observation.period_start.toISOString()}`,
-        );
-        return false;
+        missingContract++;
+        continue;
       }
 
       // Get the spot price for the observation
@@ -207,10 +213,14 @@ export const recalculateWithContract = async ({
 
     await addEnergiesToDb(data/*, new Set(pointTypes) */);
 
-    return true;
+    if (missingContract > 0) {
+      console.warn(`No contract for ${missingContract} readings of metering point ${meteringPointEAN} (${timePeriod})`);
+      return "missing_contract";
+    }
+    return "ok";
   } catch (error) {
     console.error(error);
-    return false;
+    return "failed";
   }
 };
 

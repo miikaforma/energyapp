@@ -25,18 +25,20 @@ export const listAccessible = async (
   userId: string,
   type: accessType,
   minLevel: AccessLevel = "VIEW",
+  /** The selected household (ctx.selectedHouseholdId); null or omitted = all. */
+  householdId?: number | null,
 ): Promise<string[]> => {
   const rows = await db.user_effective_access.findMany({
-    where: { userId, type, level: { in: levelsAtLeast(minLevel) } },
+    where: { userId, type, level: { in: levelsAtLeast(minLevel) }, ...(householdId ? { householdId } : {}) },
     select: { accessId: true },
   });
   return rows.map((row) => row.accessId);
 };
 
 /** Every accessId the user can use, of any type. */
-export const listAllAccessible = async (db: Db, userId: string): Promise<string[]> => {
+export const listAllAccessible = async (db: Db, userId: string, householdId?: number | null): Promise<string[]> => {
   const rows = await db.user_effective_access.findMany({
-    where: { userId },
+    where: { userId, ...(householdId ? { householdId } : {}) },
     select: { accessId: true },
   });
   return rows.map((row) => row.accessId);
@@ -48,8 +50,9 @@ export const findAccessibleSources = async (
   userId: string,
   type: accessType,
   minLevel: AccessLevel = "VIEW",
+  householdId?: number | null,
 ) => {
-  const accessIds = await listAccessible(db, userId, type, minLevel);
+  const accessIds = await listAccessible(db, userId, type, minLevel, householdId);
   if (accessIds.length === 0) return [];
   return db.serviceAccess.findMany({
     where: { accessId: { in: accessIds } },

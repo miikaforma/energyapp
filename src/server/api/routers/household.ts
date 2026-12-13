@@ -62,6 +62,12 @@ export const householdRouter = createTRPCRouter({
     canCreateHousehold: canCreateHousehold(ctx.isInstanceAdmin),
   })),
 
+  /** The households data pages can show, and the selected one (ADR-0001). */
+  selection: protectedProcedure.query(({ ctx }) => ({
+    households: ctx.selectableHouseholds,
+    selectedId: ctx.selectedHouseholdId ?? ctx.selectableHouseholds[0]?.id ?? null,
+  })),
+
   /** Households the user is a member of or has access to a data source in. */
   list: protectedProcedure.query(async ({ ctx }) => {
     const userId = userIdOf(ctx);

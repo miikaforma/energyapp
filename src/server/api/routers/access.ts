@@ -8,7 +8,7 @@ import { listAllAccessible } from "@energyapp/server/authz";
 export const accessRouter = createTRPCRouter({
   getUserAccesses: protectedProcedure
     .query(async ({ input, ctx }) => {
-      const accessIds = await listAllAccessible(ctx.db, ctx.session.user.id);
+      const accessIds = await listAllAccessible(ctx.db, ctx.session.user.id, ctx.selectedHouseholdId);
       const sources = await ctx.db.serviceAccess.findMany({
         where: { accessId: { in: accessIds } },
         select: {

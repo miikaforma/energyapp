@@ -45,6 +45,9 @@ export default function EnergyCostReportTable({
 }: EnergyCostReportTableProps) {
   const consumptions = energyCostReport.Labels.map((label, index) => {
     return {
+      // Labels are hour/day/month numbers and repeat when the report spans
+      // several days, so they can't be the row key.
+      key: index,
       time: label,
       heating: energyCostReport.Heating[index],
       cooling: energyCostReport.Cooling[index],
@@ -100,7 +103,7 @@ export default function EnergyCostReportTable({
   return (
     <div style={{ maxWidth: 'calc(100vw - 8px)' }}>
       <Table
-        rowKey={"time"}
+        rowKey={"key"}
         size={"small"}
         dataSource={consumptions}
         pagination={false}

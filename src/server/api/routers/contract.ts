@@ -32,7 +32,7 @@ const zodDay = z.custom<Dayjs>(
 const zodTimePeriod = z.nativeEnum(TimePeriod);
 
 const getMeteringPoints = async (ctx: IContext) => {
-  const sources = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "METERING_POINT");
+  const sources = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "METERING_POINT", "VIEW", ctx.selectedHouseholdId);
 
   const now = new Date();
   const meteringPoints = await ctx.db.meteringPoint.findMany({
@@ -150,7 +150,7 @@ export const contractRouter = createTRPCRouter({
       meteringPointEan: z.string().optional(),
     }))
     .query(async ({ input, ctx }) => {
-      const sources = await findAccessibleSources(ctx.db, ctx.session.user.id, "METERING_POINT");
+      const sources = await findAccessibleSources(ctx.db, ctx.session.user.id, "METERING_POINT", "VIEW", ctx.selectedHouseholdId);
       const accessible = sources.map((source) => ({
         accessId: source.accessId,
         serviceAccess: { accessName: source.accessName },

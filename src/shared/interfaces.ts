@@ -8,6 +8,8 @@ export interface IContext {
     session: Session | null;
     headers: Headers;
     db: PrismaClient;
+    /** Set by protectedProcedure: data lists are limited to this household (null = no limit). */
+    selectedHouseholdId?: number | null;
 }
 
 export interface ISettings {

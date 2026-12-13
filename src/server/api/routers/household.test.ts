@@ -18,10 +18,10 @@ describe("household and admin routers", { skip: url ? false : "TEST_DATABASE_URL
     setKeycloakStatusSourceForTests(async (id) => keycloak[id] ?? { state: "unknown" });
   };
 
-  const call = (id: string) =>
+  const call = (id: string, cookie?: string) =>
     appRouter.createCaller({
       db,
-      headers: new Headers(),
+      headers: new Headers(cookie ? { cookie } : {}),
       session: { user: { id, email: `${id}@test` }, expires: "2099-01-01" },
     } as never);
 
@@ -40,7 +40,7 @@ describe("household and admin routers", { skip: url ? false : "TEST_DATABASE_URL
     db.household.create({
       data: { name, members: { create: members.map(([userId, role]) => ({ userId, role })) } },
     });
-  const source = (accessId: string, householdId: number, type: "SHELLY" | "METERING_POINT" = "SHELLY") =>
+  const source = (accessId: string, householdId: number, type: "SHELLY" | "METERING_POINT" | "RUUVI" = "SHELLY") =>
     db.serviceAccess.create({ data: { accessId, accessName: accessId, type, householdId } });
 
   beforeEach(async () => {
@@ -165,6 +165,33 @@ describe("household and admin routers", { skip: url ? false : "TEST_DATABASE_URL
     assert.deepEqual(await call("boss").admin.unassignedShellys(), []);
     assert.deepEqual((await call("owner").shelly.getDevices()).map((d) => d.accessId).sort(), ["known", "new-one"]);
     await rejects(call("boss").admin.assignShelly({ deviceId: "made-up", householdId: home.id, name: "x" }), "NOT_FOUND");
+  });
+
+  test("data pages show only the selected household", async () => {
+    await users("me");
+    const home = await household("Koti", [["me", "OWNER"]]);
+    const cabin = await household("Mökki", [["me", "MEMBER"]]);
+    await source("home-shelly", home.id);
+    await source("cabin-shelly", cabin.id);
+    await source("cabin-tag", cabin.id, "RUUVI");
+    const devices = async (cookie?: string) =>
+      (await call("me", cookie).shelly.getDevices()).map((d) => d.accessId);
+
+    // Default: the first household by name.
+    assert.deepEqual(await devices(), ["home-shelly"]);
+    assert.deepEqual(await call("me").household.selection(), {
+      households: [{ id: home.id, name: "Koti" }, { id: cabin.id, name: "Mökki" }],
+      selectedId: home.id,
+    });
+    assert.deepEqual(await devices(`energyapp-household=${cabin.id}`), ["cabin-shelly"]);
+    // A household the user has nothing in is ignored.
+    assert.deepEqual(await devices("energyapp-household=999"), ["home-shelly"]);
+    // Menus follow the selection too.
+    const types = async (cookie?: string) => (await call("me", cookie).access.getUserAccesses()).map((a) => a.type).sort();
+    assert.deepEqual(await types(), ["SHELLY"]);
+    assert.deepEqual(await types(`energyapp-household=${cabin.id}`), ["RUUVI", "SHELLY"]);
+    // Direct links to another household's data source still work.
+    assert.equal((await call("me").ruuvi.getDevice({ id: "cabin-tag" })).accessId, "cabin-tag");
   });
 
   test("the metering point form gets the household to link to", async () => {

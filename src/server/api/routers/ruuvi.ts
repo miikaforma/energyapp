@@ -29,7 +29,7 @@ const zodDay = z.custom<Dayjs>(
 const zodTimePeriod = z.nativeEnum(TimePeriod);
 
 const getDevices = async (ctx: IContext) => {
-  const devices = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "RUUVI");
+  const devices = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "RUUVI", "VIEW", ctx.selectedHouseholdId);
   return devices.map((device) => ({
     accessId: device.accessId,
     serviceAccess: { accessName: device.accessName, customData: device.customData },

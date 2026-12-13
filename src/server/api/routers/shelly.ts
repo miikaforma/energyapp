@@ -188,7 +188,7 @@ const getAggregatedDataV3 = (
 };
 
 const getDevices = async (ctx: IContext, minLevel: AccessLevel = "VIEW") => {
-  const devices = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "SHELLY", minLevel);
+  const devices = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "SHELLY", minLevel, ctx.selectedHouseholdId);
   return devices.map((device) => ({
     accessId: device.accessId,
     serviceAccess: { accessName: device.accessName, customData: device.customData },

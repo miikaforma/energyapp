@@ -32,7 +32,7 @@ const getInput = z.object({
 // ---------------------------------------------------------------------------
 
 const getFirstDevice = async (ctx: IContext) => {
-  const [device] = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "HOMEWIZARD");
+  const [device] = await findAccessibleSources(ctx.db, ctx.session?.user?.id ?? "", "HOMEWIZARD", "VIEW", ctx.selectedHouseholdId);
   if (!device) return null;
 
   return {

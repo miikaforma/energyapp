@@ -93,6 +93,8 @@ export default async function RootLayout({
   const userAccesses: IUserAccessResponse[] = session ? await api.access.getUserAccesses.query()
     .catch(() => []) : [];
 
+  const householdSelection = session ? await api.household.selection.query().catch(() => null) : null;
+
   const hasHomewizardAccess = userAccesses.some(access => access.type === "HOMEWIZARD");
   const homeWizardData = hasHomewizardAccess ? await api.homewizard.getLatest.query() : null;
 
@@ -119,7 +121,7 @@ export default async function RootLayout({
                       }} />
                       <AuthUpdater />
                       <PushSubscriber applicationServerKey={env.VAPID_PUBLIC_KEY} />
-                      <MenuAppBar session={session} userAccesses={userAccesses} homeWizardData={homeWizardData} />
+                      <MenuAppBar session={session} userAccesses={userAccesses} homeWizardData={homeWizardData} householdSelection={householdSelection} />
                       <BottomNav session={session} userAccesses={userAccesses}>
                         {children}
                       </BottomNav>

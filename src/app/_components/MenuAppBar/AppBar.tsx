@@ -31,6 +31,21 @@ import useGetRuuviDevicesWithInfo from "@energyapp/app/_hooks/queries/ruuvi/useG
 import { type homewizard_measurements } from "@energyapp/generated/client";
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import HomeIcon from '@mui/icons-material/Home';
+import CheckIcon from '@mui/icons-material/Check';
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
+import Button from "@mui/material/Button";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import { HOUSEHOLD_COOKIE } from "@energyapp/shared/constants";
+
+export type HouseholdSelection = { households: { id: number; name: string }[]; selectedId: number | null };
+
+// Stores the choice for a year and reloads, so server pages, queries and the
+// WebSocket connection all pick up the new household.
+const selectHousehold = (id: number) => {
+  document.cookie = `${HOUSEHOLD_COOKIE}=${id}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+  window.location.reload();
+};
 
 const getRelativeTimeStamp = (time: string | number | Date | Dayjs) => {
   if (!time) {
@@ -50,9 +65,13 @@ const getRelativeTimeStamp = (time: string | number | Date | Dayjs) => {
   );
 };
 
-export default function MenuAppBar({ session, userAccesses, homeWizardData }: { session: Session | null, userAccesses: IUserAccessResponse[]; homeWizardData: homewizard_measurements | null; }) {
+export default function MenuAppBar({ session, userAccesses, homeWizardData, householdSelection }: { session: Session | null, userAccesses: IUserAccessResponse[]; homeWizardData: homewizard_measurements | null; householdSelection: HouseholdSelection | null; }) {
   const router = useRouter();
   const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
+  const [householdAnchorEl, setHouseholdAnchorEl] = React.useState<null | HTMLElement>(null);
+  // The selector only appears when there is more than one household to choose from.
+  const households = householdSelection?.households ?? [];
+  const selectedHousehold = households.find((household) => household.id === householdSelection?.selectedId);
 
   const hasSolarman = userAccesses.some((access: { type: string }) => access.type === "SOLARMAN");
   const hasRuuvi = userAccesses.some((access: { type: string }) => access.type === "RUUVI");
@@ -129,6 +148,39 @@ export default function MenuAppBar({ session, userAccesses, homeWizardData }: { 
     return power < 0 ? <ArrowUpwardIcon fontSize="small" /> : <ArrowDownwardIcon fontSize="small" />;
   };
 
+  const accountMenu = (
+    <div>
+      <IconButton
+        size="large"
+        aria-label="account of current user"
+        aria-controls="menu-appbar"
+        aria-haspopup="true"
+        onClick={handleMenu}
+        color="inherit"
+      >
+        <AccountCircle />
+      </IconButton>
+
+      <Menu
+        id="menu-appbar"
+        anchorEl={anchorEl}
+        anchorOrigin={{
+          vertical: "top",
+          horizontal: "right",
+        }}
+        keepMounted
+        transformOrigin={{
+          vertical: "top",
+          horizontal: "right",
+        }}
+        open={Boolean(anchorEl)}
+        onClose={handleClose}
+      >
+        <MenuItem onClick={handleLogout}>Kirjaudu ulos</MenuItem>
+      </Menu>
+    </div>
+  );
+
   return (
     <Box sx={{ flexGrow: 1 }}>
       <AppBar position="static">
@@ -141,6 +193,56 @@ export default function MenuAppBar({ session, userAccesses, homeWizardData }: { 
             py: 1,
           }}
         >
+          {/* Own full-width row (only with several households), so the
+              statistics below keep the whole width. */}
+          {session && households.length > 1 && (
+            <Box sx={{ flex: "1 0 100%", display: "flex", alignItems: "center", mb: -0.5 }}>
+              {/* Spacer as wide as the account icon keeps the selector centred on phones. */}
+              <Box sx={{ width: 48, flexShrink: 0, display: { xs: "block", md: "none" } }} />
+              <Box sx={{ flex: "1 1 auto", minWidth: 0, display: "flex", justifyContent: { xs: "center", md: "flex-start" } }}>
+              <Button
+                color="inherit"
+                size="small"
+                startIcon={<HomeIcon fontSize="small" />}
+                endIcon={<ArrowDropDownIcon />}
+                aria-label={`Kotitalous: ${selectedHousehold?.name ?? ""}. Vaihda kotitaloutta`}
+                aria-controls="menu-household"
+                aria-haspopup="true"
+                onClick={(event) => setHouseholdAnchorEl(event.currentTarget)}
+                sx={{ textTransform: "none", maxWidth: "100%", py: 0, minHeight: 28, opacity: 0.9 }}
+              >
+                <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {selectedHousehold?.name}
+                </Box>
+              </Button>
+              <Menu
+                id="menu-household"
+                anchorEl={householdAnchorEl}
+                anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+                transformOrigin={{ vertical: "top", horizontal: "left" }}
+                open={Boolean(householdAnchorEl)}
+                onClose={() => setHouseholdAnchorEl(null)}
+              >
+                {households.map((household) => (
+                  <MenuItem
+                    key={household.id}
+                    selected={household.id === selectedHousehold?.id}
+                    onClick={() => {
+                      setHouseholdAnchorEl(null);
+                      if (household.id !== selectedHousehold?.id) selectHousehold(household.id);
+                    }}
+                  >
+                    <ListItemIcon>{household.id === selectedHousehold?.id && <CheckIcon fontSize="small" />}</ListItemIcon>
+                    {household.name}
+                  </MenuItem>
+                ))}
+              </Menu>
+              </Box>
+              {/* The account icon moves here so the statistics below get the full width. */}
+              <Box sx={{ flexShrink: 0 }}>{accountMenu}</Box>
+            </Box>
+          )}
+
           <Box
             sx={{
               flex: "1 1 0",
@@ -547,38 +649,7 @@ export default function MenuAppBar({ session, userAccesses, homeWizardData }: { 
               </Link>
             )}
 
-            {session && (
-              <div>
-                <IconButton
-                  size="large"
-                  aria-label="account of current user"
-                  aria-controls="menu-appbar"
-                  aria-haspopup="true"
-                  onClick={handleMenu}
-                  color="inherit"
-                >
-                  <AccountCircle />
-                </IconButton>
-
-                <Menu
-                  id="menu-appbar"
-                  anchorEl={anchorEl}
-                  anchorOrigin={{
-                    vertical: "top",
-                    horizontal: "right",
-                  }}
-                  keepMounted
-                  transformOrigin={{
-                    vertical: "top",
-                    horizontal: "right",
-                  }}
-                  open={Boolean(anchorEl)}
-                  onClose={handleClose}
-                >
-                  <MenuItem onClick={handleLogout}>Kirjaudu ulos</MenuItem>
-                </Menu>
-              </div>
-            )}
+            {session && households.length <= 1 && accountMenu}
           </Box>
         </Toolbar>
       </AppBar>

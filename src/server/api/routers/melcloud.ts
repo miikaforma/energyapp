@@ -28,7 +28,7 @@ async function hasDeviceAccess(ctx: IContext, deviceId: string) {
 export const melcloudRouter = createTRPCRouter({
   getDevices: protectedProcedure
     .query(async ({ input, ctx }) => {
-      const devices = await findAccessibleSources(ctx.db, ctx.session.user.id, 'MELCLOUD');
+      const devices = await findAccessibleSources(ctx.db, ctx.session.user.id, 'MELCLOUD', 'VIEW', ctx.selectedHouseholdId);
 
       return devices.map(device => ({
         accessId: device.accessId,

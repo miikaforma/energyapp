@@ -40,3 +40,6 @@ export const ElectricityTaxPercentages = [
 ];
 
 export const FINGRID_API = "https://api.fingrid.fi";
+
+/** Cookie holding the selected household id (ADR-0001, "Selected household"). */
+export const HOUSEHOLD_COOKIE = "energyapp-household";

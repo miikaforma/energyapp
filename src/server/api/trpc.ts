@@ -14,6 +14,7 @@ import { ZodError } from "zod";
 import { getServerAuthSession } from "@energyapp/server/auth";
 import { db } from "@energyapp/server/db";
 import { getUserStatus } from "@energyapp/server/userStatus";
+import { getSelectableHouseholds, pickHousehold, readHouseholdCookie } from "@energyapp/server/householdSelection";
 
 /**
  * 1. CONTEXT
@@ -94,11 +95,17 @@ const enforceUserIsAuthed = t.middleware(async ({ ctx, next }) => {
   if (!status.active) {
     throw new TRPCError({ code: "UNAUTHORIZED" });
   }
+  // Data pages show one household at a time (ADR-0001, "Selected household").
+  const selectableHouseholds = await getSelectableHouseholds(ctx.db, ctx.session.user.id);
+  const selectedHouseholdId = pickHousehold(selectableHouseholds, readHouseholdCookie(ctx.headers));
   return next({
     ctx: {
       // infers the `session` as non-nullable
       session: { ...ctx.session, user: ctx.session.user },
       isInstanceAdmin: status.isInstanceAdmin,
+      selectableHouseholds,
+      // null = no filtering needed (one household or none).
+      selectedHouseholdId: selectableHouseholds.length > 1 ? selectedHouseholdId : null,
     },
   });
 });

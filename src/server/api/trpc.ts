@@ -13,6 +13,7 @@ import { ZodError } from "zod";
 
 import { getServerAuthSession } from "@energyapp/server/auth";
 import { db } from "@energyapp/server/db";
+import { getUserStatus } from "@energyapp/server/userStatus";
 
 /**
  * 1. CONTEXT
@@ -80,15 +81,24 @@ export const createTRPCRouter = t.router;
  */
 export const publicProcedure = t.procedure;
 
-/** Reusable middleware that enforces users are logged in before running the procedure. */
-const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
+/**
+ * Reusable middleware that enforces users are logged in before running the procedure.
+ * Also checks the user live against Keycloak (cached): users disabled or deleted
+ * there are signed out, and `isInstanceAdmin` comes from their realm roles.
+ */
+const enforceUserIsAuthed = t.middleware(async ({ ctx, next }) => {
   if (!ctx.session || !ctx.session.user) {
+    throw new TRPCError({ code: "UNAUTHORIZED" });
+  }
+  const status = await getUserStatus(ctx.db, ctx.session.user.id);
+  if (!status.active) {
     throw new TRPCError({ code: "UNAUTHORIZED" });
   }
   return next({
     ctx: {
       // infers the `session` as non-nullable
       session: { ...ctx.session, user: ctx.session.user },
+      isInstanceAdmin: status.isInstanceAdmin,
     },
   });
 });
@@ -102,3 +112,11 @@ const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
  * @see https://trpc.io/docs/procedures
  */
 export const protectedProcedure = t.procedure.use(enforceUserIsAuthed);
+
+/** Only for the instance admin (Keycloak realm role, see ADR-0001). */
+export const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (!ctx.isInstanceAdmin) {
+    throw new TRPCError({ code: "FORBIDDEN" });
+  }
+  return next();
+});

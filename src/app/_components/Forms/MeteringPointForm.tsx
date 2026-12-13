@@ -1,12 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-    Autocomplete,
     Box,
     Button,
-    Chip,
     CircularProgress,
     IconButton,
     Paper,
@@ -22,38 +20,18 @@ import { useForm } from '@tanstack/react-form';
 import { accountingPointType } from '@energyapp/generated/enums';
 import useUpsertMeteringPoint from '@energyapp/app/_hooks/mutations/contract/useUpsertMeteringPoint';
 import useGetMeteringPoint from '@energyapp/app/_hooks/queries/contract/useGetMeteringPoint';
-import useGetMeteringPointUserAccesses from '@energyapp/app/_hooks/queries/contract/useGetMeteringPointUserAccesses';
-import useGetMeteringPointAccessUsers from '@energyapp/app/_hooks/queries/contract/useGetMeteringPointAccessUsers';
-import useSetMeteringPointUserAccesses from '@energyapp/app/_hooks/mutations/contract/useSetMeteringPointUserAccesses';
 import { type meteringPoint as MeteringPointType } from "@energyapp/generated/client";
 import dayjs from 'dayjs';
 
 export default function MeteringPointForm() {
     const router = useRouter();
     const params = useParams();
-    const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
     const meteringPointId = Array.isArray(params.meteringPointId) ? params.meteringPointId[0] : params.meteringPointId;
     const isEdit = Boolean(meteringPointId);
 
     // Fetch metering point data if editing
     const { data: meteringPoint, isLoading: isMeteringPointLoading } = useGetMeteringPoint({ meteringPointId });
-    const { data: userAccesses } = useGetMeteringPointUserAccesses({ meteringPointId });
-    const { data: users } = useGetMeteringPointAccessUsers({ enabled: isEdit });
-
-    const setUserAccesses = useSetMeteringPointUserAccesses();
-
-    useEffect(() => {
-        if (!isEdit || !userAccesses) return;
-        setSelectedUserIds(userAccesses.map((access) => access.userId));
-    }, [isEdit, userAccesses]);
-
     const upsert = useUpsertMeteringPoint();
-    const savedUserIds = (userAccesses ?? []).map((access) => access.userId);
-    const accessesChanged =
-        isEdit &&
-        userAccesses !== undefined &&
-        (savedUserIds.length !== selectedUserIds.length ||
-            savedUserIds.some((id) => !selectedUserIds.includes(id)));
 
     const initialValues = useMemo<MeteringPointFormValues>(() => {
         if (isEdit && meteringPoint) {
@@ -95,12 +73,6 @@ export default function MeteringPointForm() {
 
             try {
                 await upsert.mutateAsync(payload);
-                if (accessesChanged && meteringPointId) {
-                    await setUserAccesses.mutateAsync({
-                        metering_point_ean: meteringPointId,
-                        userIds: selectedUserIds,
-                    });
-                }
             } catch {
                 // The hooks show an error toast; stay on the page.
                 return;
@@ -126,9 +98,6 @@ export default function MeteringPointForm() {
             )}
         </Box>
     );
-    const userLabel = (user: { id: string; email: string | null; name: string | null }) =>
-        user.email ?? user.name ?? user.id;
-    const selectedUsers = (users ?? []).filter((user) => selectedUserIds.includes(user.id));
 
     return (
         <Box sx={{ width: '100%', maxWidth: 640, mx: 'auto' }}>
@@ -284,42 +253,16 @@ export default function MeteringPointForm() {
                         </Stack>
                     </Paper>
 
-                    {isEdit && (
+                    {isEdit && meteringPoint && (
                         <Paper variant="outlined" sx={sectionSx}>
-                            {sectionTitle('Käyttöoikeudet', 'Kotitalouden jäsenet näkevät mittapaikan aina. Tässä voit antaa täydet oikeudet myös muille käyttäjille.')}
-                            <Autocomplete
-                                multiple
-                                options={users ?? []}
-                                value={selectedUsers}
-                                onChange={(_e, value) => setSelectedUserIds(value.map((user) => user.id))}
-                                getOptionLabel={userLabel}
-                                isOptionEqualToValue={(option, value) => option.id === value.id}
-                                disableCloseOnSelect
-                                filterSelectedOptions
-                                noOptionsText="Ei käyttäjiä"
-                                renderValue={(value, getItemProps) =>
-                                    value.map((user, index) => {
-                                        const { key, ...itemProps } = getItemProps({ index });
-                                        return (
-                                            <Chip
-                                                key={key}
-                                                {...itemProps}
-                                                label={userLabel(user)}
-                                                size="small"
-                                                sx={{ borderRadius: 1 }}
-                                            />
-                                        );
-                                    })
-                                }
-                                renderInput={(params) => (
-                                    <TextField {...params} label="Käyttäjät" placeholder="Hae käyttäjää" />
-                                )}
-                            />
-                            {accessesChanged && (
-                                <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 1 }}>
-                                    Muutokset tallennetaan, kun painat Tallenna.
-                                </Typography>
-                            )}
+                            {sectionTitle('Käyttöoikeudet', 'Kotitalouden jäsenet näkevät mittapaikan. Muille käyttäjille voit antaa oikeuksia kotitalouden asetuksista.')}
+                            <Button
+                                type="button"
+                                variant="outlined"
+                                onClick={() => router.push(`/settings/households/${meteringPoint.householdId}#${meteringPoint.metering_point_ean}`)}
+                            >
+                                Käyttöoikeudet
+                            </Button>
                         </Paper>
                     )}
 

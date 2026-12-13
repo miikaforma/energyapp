@@ -1,6 +1,7 @@
 import { getServerAuthSession } from "@energyapp/server/auth";
 import { type ReactNode } from "react";
 import SettingsNavigation from "../_components/Navigation/settings-navigation";
+import { api } from "@energyapp/trpc/server";
 
 export const metadata = {
   title: "Asetukset",
@@ -14,12 +15,13 @@ export default async function SettingsLayout({
   children: ReactNode;
 }) {
   const session = await getServerAuthSession();
+  const me = session ? await api.household.me.query().catch(() => null) : null;
 
   return (
     <main className="flex min-h-screen-nhf flex-col items-center justify-center app-main-background text-white">
       <div className="container flex flex-col items-center justify-center gap-2 px-4 py-16 ">
         <div className="text-center">
-          <SettingsNavigation hasSession={Boolean(session)} />
+          <SettingsNavigation hasSession={Boolean(session)} isInstanceAdmin={me?.isInstanceAdmin ?? false} />
         </div>
         {children}
       </div>

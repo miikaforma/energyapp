@@ -21,6 +21,8 @@ Problems:
 
 - Keycloak handles authentication only. The one authorization fact kept there is the **instance admin** realm role.
 - The admin role is checked **live** through the Keycloak Admin API, using a service account on the energyapp client with `view-users`. The check returns the user's composite realm roles and their `enabled` flag, cached for about 5 minutes. A user disabled in Keycloak loses their app session within that window. We don't use refresh tokens for this, because Keycloak's SSO session lifetime is much shorter than the app's 30-day sessions.
+- The admin API is called with the energyapp client's own service account (client credentials). The realm and URL come from `KEYCLOAK_ISSUER`, and the role name is `energyapp-admin` (`KEYCLOAK_ADMIN_ROLE` can override it). The service account needs `view-users`: in the `master` realm it's under the `master-realm` client, in other realms under `realm-management`.
+- If Keycloak can't be reached, normal requests are let through (fail open), so a Keycloak outage doesn't take the app down. The user is treated as *not* instance admin (fail closed).
 - The `access-id` attribute sync is removed. All grants live in the app database.
 
 ### Tenancy model
@@ -38,6 +40,7 @@ Problems:
 - Members are added by email and must have signed in at least once. Invite links are future work.
 - A data source can be **moved** to another household by someone who is `OWNER`/`ADMIN` in both, or by the instance admin. Resource grants are kept.
 - **Removing** a data source sets `availableTo` (soft disable). History stays readable. No hard delete for now.
+- **Selected household**: data pages show one household at a time. A user who can access data in more than one household gets a household selector in the app bar; with one household, nothing is shown. The choice is stored in a cookie so server-rendered pages see it too. A household appears in the selector if the user is a member of it or has a resource grant on any of its data sources (a shared device appears under its own household). This keeps device lists, "all devices" totals and "first device" defaults within one home. Seeing two households side by side is not supported. Management pages are per household and don't depend on the selection.
 - Shared reference data (spot prices, Fingrid, Tankille, Cbase forecasts) stays global for any signed-in user.
 
 ### Enforcement

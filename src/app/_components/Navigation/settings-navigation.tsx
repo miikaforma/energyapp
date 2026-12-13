@@ -3,7 +3,7 @@
 import { Radio, type RadioChangeEvent } from "antd"
 import { usePathname, useRouter } from "next/navigation";
 
-export default function SettingsNavigation({ hasSession }: { hasSession: boolean }) {
+export default function SettingsNavigation({ hasSession, isInstanceAdmin }: { hasSession: boolean; isInstanceAdmin: boolean }) {
     const router = useRouter()
     const pathname = usePathname()
     let currentPage = 'spotPrices'
@@ -24,6 +24,8 @@ export default function SettingsNavigation({ hasSession }: { hasSession: boolean
                 style={{ width: "100%", marginBottom: 12 }}>
                 <Radio.Button key='spotPrices' value='spotPrices'>Tuntihinnat</Radio.Button>
                 {hasSession && <Radio.Button key='meteringPoints' value='meteringPoints'>Sopimukset</Radio.Button>}
+                {hasSession && <Radio.Button key='households' value='households'>Kotitaloudet</Radio.Button>}
+                {isInstanceAdmin && <Radio.Button key='admin' value='admin'>Ylläpito</Radio.Button>}
             </Radio.Group>
         </>
     )

@@ -79,13 +79,26 @@ GROUP BY 1, 2, 3 ORDER BY 1, 2;
 
 You should be `OWNER` with `MANAGE` on everything. The other users should have the same data sources as before.
 
-## 6. Deploy the app
+## 6. Set up Keycloak (phase 2, #42)
 
-Deploy the new image, which runs both processes: the Next app and the WebSocket server. Then click through as yourself and, if you can, as another user: the menus, Shelly (devices, groups, schedules), Ruuvi, HomeWizard (including live data), MELCloud, Solarman production, metering points and contracts.
+The app checks every user live against Keycloak's admin API: disabled users are signed out, and the realm role `energyapp-admin` makes a user instance admin. In the production realm:
+
+1. **Clients** → the energyapp client → *Capability config* → turn on **Service accounts roles** → Save.
+2. **Service accounts roles** tab → **Assign role** → *Filter by clients* → `view-users`. In the `master` realm it's under **`master-realm`**; in other realms it's under **`realm-management`**.
+3. **Realm roles** → **Create role** `energyapp-admin`.
+4. **Users** → you → **Role mapping** → assign `energyapp-admin`.
+
+Optional env vars: `KEYCLOAK_ADMIN_ROLE` (default `energyapp-admin`) and `HOUSEHOLD_CREATION` (`ADMIN_ONLY`, the default, or `ANY_USER`).
+
+If this step is skipped, the app still works (fail open), but nobody gets the **Ylläpito** tab.
+
+## 7. Deploy the app
+
+Deploy the new image, which runs both processes: the Next app and the WebSocket server. Then click through as yourself and, if you can, as another user: Asetukset → Kotitaloudet (and Ylläpito as admin), the menus, Shelly (devices, groups, schedules), Ruuvi, HomeWizard (including live data), MELCloud, Solarman production, metering points and contracts.
 
 **Rollback:** redeploy the previous app version. The migrated database works with it, so no schema rollback is needed. Grants changed after the rollout won't be visible to the old app, which reads `userAccess`.
 
-## 7. After the rollout
+## 8. After the rollout
 
 - Remove the `access-id` attribute (and its token mapper) from Keycloak users. The app no longer reads it.
 - Known gap until the notifications redesign (#44): ShellyLogger sends notifications without checking access, so a user whose access is revoked may still get pushes.

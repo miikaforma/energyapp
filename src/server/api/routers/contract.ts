@@ -72,15 +72,20 @@ const getMeteringPoint = async (ctx: IContext, id: string) => {
   const meteringPoint = level && await ctx.db.meteringPoint.findUnique({
     where: { metering_point_ean: id },
   });
+  const source = meteringPoint && await ctx.db.serviceAccess.findUnique({
+    where: { accessId: id },
+    select: { householdId: true },
+  });
 
-  if (!meteringPoint) {
+  if (!meteringPoint || !source) {
     throw new TRPCError({
       code: "NOT_FOUND",
       message: "Metering point not found or you don't have access to it",
     });
   }
 
-  return meteringPoint;
+  // householdId: the metering point form links to its access settings there.
+  return { ...meteringPoint, householdId: source.householdId };
 };
 
 // Levels (ADR-0001): reading contracts VIEW, editing contracts CONTROL,
@@ -122,52 +127,6 @@ export const contractRouter = createTRPCRouter({
     .query(async ({ input, ctx }) => {
       const meteringPoint = await getMeteringPoint(ctx, input.id);
       return meteringPoint;
-    }),
-
-  getMeteringPointUserAccesses: protectedProcedure
-    .input(z.object({ metering_point_ean: z.string() }))
-    .query(async ({ input, ctx }) => {
-      await checkMeteringPointAccess(ctx, input.metering_point_ean);
-
-      // Users with a resource grant on the metering point. Household members
-      // have access through their role and are not listed.
-      const accesses = await ctx.db.resourceGrant.findMany({
-        where: { accessId: input.metering_point_ean },
-        select: {
-          id: true,
-          userId: true,
-          createdAt: true,
-          user: {
-            select: {
-              name: true,
-              email: true,
-            },
-          },
-        },
-        orderBy: [
-          { user: { email: "asc" } },
-          { createdAt: "asc" },
-        ],
-      });
-
-      return accesses;
-    }),
-
-  getMeteringPointAccessUsers: protectedProcedure
-    .query(async ({ ctx }) => {
-      const users = await ctx.db.user.findMany({
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-        orderBy: [
-          { email: "asc" },
-          { name: "asc" },
-        ],
-      });
-
-      return users;
     }),
 
   getContracts: protectedProcedure
@@ -338,66 +297,6 @@ export const contractRouter = createTRPCRouter({
           create: { metering_point_ean, ...meteringPointData },
         });
       });
-      return { success: true };
-    }),
-
-  setMeteringPointUserAccesses: protectedProcedure
-    .input(
-      z.object({
-        metering_point_ean: z.string(),
-        userIds: z.array(z.string()),
-      }),
-    )
-    .mutation(async ({ input, ctx }) => {
-      await checkMeteringPointAccess(ctx, input.metering_point_ean, "MANAGE");
-
-      const currentUserId = ctx.session.user.id;
-      const existingGrants = await ctx.db.resourceGrant.findMany({
-        where: { accessId: input.metering_point_ean },
-        select: { userId: true },
-      });
-      const existingUserIds = new Set(existingGrants.map((grant) => grant.userId));
-
-      // Users can't lock themselves out: a grant of the current user stays.
-      const targetUserIds = new Set(input.userIds);
-      if (existingUserIds.has(currentUserId)) targetUserIds.add(currentUserId);
-
-      const users = await ctx.db.user.findMany({
-        where: { id: { in: [...targetUserIds] } },
-        select: { id: true },
-      });
-      if (users.length !== targetUserIds.size) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Invalid user selection",
-        });
-      }
-
-      const userIdsToAdd = [...targetUserIds].filter((userId) => !existingUserIds.has(userId));
-      const userIdsToRemove = [...existingUserIds].filter((userId) => !targetUserIds.has(userId));
-
-      await ctx.db.$transaction(async (tx) => {
-        if (userIdsToRemove.length > 0) {
-          await tx.resourceGrant.deleteMany({
-            where: {
-              accessId: input.metering_point_ean,
-              userId: { in: userIdsToRemove },
-            },
-          });
-        }
-
-        // Sharing a metering point gives full access, as before ADR-0001.
-        if (userIdsToAdd.length > 0) {
-          await tx.resourceGrant.createMany({
-            data: userIdsToAdd.map((userId) => ({
-              accessId: input.metering_point_ean,
-              userId,
-              level: "MANAGE" as const,
-            })),
-          });
-        }
-      });
-
       return { success: true };
     }),
 

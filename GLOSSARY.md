@@ -14,5 +14,6 @@ See [ADR-0001](docs/adr/0001-household-tenancy-and-app-owned-authorization.md).
 - **Resource grant**: gives one user an access level on one data source, in addition to any membership. Grants only add access. _Avoid:_ user access (the old `userAccess` table).
 - **Restricted**: a flag on a data source. Only the household's `OWNER`/`ADMIN` and users with a resource grant can access it.
 - **Effective access**: the access level a user actually has on a data source, combining role, restricted and grants. Exposed by the `user_effective_access` view.
+- **Selected household**: the household whose data the data pages currently show, chosen with the household selector (only shown to users with access in more than one household).
 - **Instance admin**: a user with the Keycloak instance-admin realm role. Manages households and assigns Shelly devices, but has no automatic access to household data.
 - **Unassigned device**: a Shelly that has published to the MQTT broker but has no data source row yet. Only the instance admin sees these.

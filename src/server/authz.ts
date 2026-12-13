@@ -79,6 +79,26 @@ export const getAccessLevel = async (
   return row?.level ?? null;
 };
 
+/** Throws FORBIDDEN unless the user has `minLevel` or above on the data source, of any type. */
+export const assertSourceAccess = async (
+  db: Db,
+  userId: string,
+  accessId: string,
+  minLevel: AccessLevel,
+): Promise<AccessLevel> => {
+  const row = await db.user_effective_access.findFirst({
+    where: { userId, accessId },
+    select: { level: true },
+  });
+  if (!row || !levelsAtLeast(minLevel).includes(row.level)) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "You don't have access to this data source",
+    });
+  }
+  return row.level;
+};
+
 /** Throws FORBIDDEN unless the user has `minLevel` or above on the data source. */
 export const assertAccess = async (
   db: Db,

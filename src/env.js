@@ -31,6 +31,10 @@ export const env = createEnv({
     KEYCLOAK_CLIENT_ID: z.string(),
     KEYCLOAK_CLIENT_SECRET: z.string(),
     KEYCLOAK_ISSUER: z.string().url(),
+    // Realm role that makes a user instance admin (ADR-0001).
+    KEYCLOAK_ADMIN_ROLE: z.string().default("energyapp-admin"),
+    // Who may create households: only the instance admin, or any user.
+    HOUSEHOLD_CREATION: z.enum(["ADMIN_ONLY", "ANY_USER"]).default("ADMIN_ONLY"),
 
     ENTSOE_ENDPOINT: z.string().url(),
     WATTIVAHTI_ENDPOINT: z.string().url(),
@@ -66,6 +70,8 @@ export const env = createEnv({
     KEYCLOAK_CLIENT_ID: process.env.KEYCLOAK_CLIENT_ID,
     KEYCLOAK_CLIENT_SECRET: process.env.KEYCLOAK_CLIENT_SECRET,
     KEYCLOAK_ISSUER: process.env.KEYCLOAK_ISSUER,
+    KEYCLOAK_ADMIN_ROLE: process.env.KEYCLOAK_ADMIN_ROLE,
+    HOUSEHOLD_CREATION: process.env.HOUSEHOLD_CREATION,
     ENTSOE_ENDPOINT: process.env.ENTSOE_ENDPOINT,
     WATTIVAHTI_ENDPOINT: process.env.WATTIVAHTI_ENDPOINT,
     DATAHUB_ENDPOINT: process.env.DATAHUB_ENDPOINT,

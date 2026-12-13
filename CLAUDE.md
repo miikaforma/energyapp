@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `npm run start` — runs the standalone Next server (`node server.js`) plus the WS server.
 - `npm run lint`; type-check with `npx tsc --noEmit`.
 - Tests use the built-in `node:test` runner via tsx (there is no test script): `npx tsx --test src/utils/cheapestScheduleWindow.test.ts`. Run a single test with `--test-name-pattern "<name>"`.
-- Database tests (access rules, households migration): `node scripts/test-db.mjs` starts a throwaway TimescaleDB in Docker, applies every migration with `psql` (some migrations can't run inside Prisma's transaction), loads `scripts/test-db-seed.sql` before the households migration, runs the tests and removes the container (`TEST_DB_KEEP=1` keeps it).
+- Database tests (access rules, households migration, household/admin routers): `node scripts/test-db.mjs` starts a throwaway TimescaleDB in Docker, applies every migration with `psql` (some migrations can't run inside Prisma's transaction), loads `scripts/test-db-seed.sql` before the households migration, runs the tests and removes the container (`TEST_DB_KEEP=1` keeps it). Each step times out after 3 minutes; tests that import the app router need `--test-force-exit` (the script passes it) because app modules keep DB connections open. Router tests fake Keycloak with `setKeycloakStatusSourceForTests` (`src/server/userStatus.ts`).
 - `npm install` runs `prisma generate` (postinstall). The Prisma client is generated into `src/generated/` (gitignored) and imported as `@energyapp/generated/client`.
 
 ### Database / migrations (from MIGRATIONS.md)

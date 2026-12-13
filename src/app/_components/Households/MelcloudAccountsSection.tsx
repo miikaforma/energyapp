@@ -186,7 +186,6 @@ function AccountCard({ credential }: { credential: Credential }) {
                         size="small"
                         color="error"
                         disabled={hasActive}
-                        title={hasActive ? 'Poista ensin tilin laitteet käytöstä' : undefined}
                         onClick={() => {
                             if (window.confirm(`Poistetaanko MELCloud-tili ${credential.email}?`)) remove.mutate({ credentialId: credential.id });
                         }}
@@ -194,6 +193,11 @@ function AccountCard({ credential }: { credential: Credential }) {
                         Poista tili
                     </Button>
                 </Box>
+            )}
+            {mode === 'none' && hasActive && (
+                <Typography variant="caption" color="text.secondary">
+                    Tilin voi poistaa, kun sen laitteet on poistettu käytöstä.
+                </Typography>
             )}
         </Paper>
     );

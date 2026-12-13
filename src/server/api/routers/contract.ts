@@ -229,10 +229,13 @@ export const contractRouter = createTRPCRouter({
         postal_code: z.string().optional(),
         post_office: z.string().optional(),
         start_date: z.string().optional(),
+        // true from the "new metering point" form: an EAN that already
+        // exists is refused instead of being treated as an edit.
+        isNew: z.boolean().optional(),
       })
     )
     .mutation(async ({ input, ctx }) => {
-      const { metering_point_ean, type, street_name, building_number, postal_code, post_office, start_date } = input;
+      const { isNew, metering_point_ean, type, street_name, building_number, postal_code, post_office, start_date } = input;
       const userId = ctx.session.user.id;
       const meteringPointData = {
         type,
@@ -247,6 +250,14 @@ export const contractRouter = createTRPCRouter({
         where: { accessId: metering_point_ean },
         select: { type: true },
       });
+
+      if (source && isNew) {
+        // Don't say which household has it.
+        throw new TRPCError({ code: "CONFLICT", message: "Mittapaikka on jo lisätty" });
+      }
+      if (!source && isNew === false) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Mittapaikkaa ei löydy" });
+      }
 
       if (source) {
         // Editing an existing metering point needs MANAGE on it.
@@ -269,9 +280,14 @@ export const contractRouter = createTRPCRouter({
         return { success: true };
       }
 
-      // A new metering point goes to a household the user owns or administers.
+      // A new metering point goes to the selected household (or, with only
+      // one household, the user's own), which the user must own or administer.
       const membership = await ctx.db.householdMember.findFirst({
-        where: { userId, role: { in: ["OWNER", "ADMIN"] } },
+        where: {
+          userId,
+          role: { in: ["OWNER", "ADMIN"] },
+          ...(ctx.selectedHouseholdId != null ? { householdId: ctx.selectedHouseholdId } : {}),
+        },
         orderBy: { householdId: "asc" },
         select: { householdId: true },
       });

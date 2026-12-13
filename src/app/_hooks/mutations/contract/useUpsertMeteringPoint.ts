@@ -16,7 +16,10 @@ const useUpsertMeteringPoint = (options?: { onSuccess?: () => void }) => {
     },
     onError: (err: unknown) => {
       if (err instanceof TRPCClientError) {
-        toast.error("Mittapaikan tallennus epäonnistui. Yritä uudelleen.");
+        // Refusals carry a Finnish message meant for the user.
+        const code = (err.data as { code?: string } | undefined)?.code;
+        const known = code === "CONFLICT" || code === "FORBIDDEN" || code === "NOT_FOUND";
+        toast.error(known ? err.message : "Mittapaikan tallennus epäonnistui. Yritä uudelleen.");
       }
     },
   });

@@ -61,6 +61,7 @@ export default function MeteringPointForm() {
         onSubmit: async ({ value }) => {
             const payload = {
                 ...value,
+                isNew: !isEdit,
                 street_name: value.street_name ?? undefined,
                 building_number: value.building_number ?? undefined,
                 postal_code: value.postal_code ?? undefined,

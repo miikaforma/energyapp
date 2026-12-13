@@ -194,6 +194,27 @@ describe("household and admin routers", { skip: url ? false : "TEST_DATABASE_URL
     assert.equal((await call("me").ruuvi.getDevice({ id: "cabin-tag" })).accessId, "cabin-tag");
   });
 
+  test("adding a metering point never takes over an existing one", async () => {
+    await users("me");
+    const home = await household("Koti", [["me", "OWNER"]]);
+    const cabin = await household("Mökki", [["me", "OWNER"]]);
+    await source("ean1", home.id, "METERING_POINT");
+    await db.meteringPoint.create({ data: { metering_point_ean: "ean1", type: "AG01", street_name: "Kotitie" } });
+    const atCabin = call("me", `energyapp-household=${cabin.id}`);
+
+    await assert.rejects(
+      atCabin.contract.upsertMeteringPoint({ metering_point_ean: "ean1", type: "AG01", isNew: true }),
+      (e: { code?: string }) => e.code === "CONFLICT",
+    );
+    const kept = await db.meteringPoint.findUniqueOrThrow({ where: { metering_point_ean: "ean1" } });
+    assert.equal(kept.street_name, "Kotitie");
+    assert.equal((await db.serviceAccess.findUniqueOrThrow({ where: { accessId: "ean1" } })).householdId, home.id);
+
+    // A new one goes to the selected household.
+    await atCabin.contract.upsertMeteringPoint({ metering_point_ean: "ean2", type: "AG01", isNew: true });
+    assert.equal((await db.serviceAccess.findUniqueOrThrow({ where: { accessId: "ean2" } })).householdId, cabin.id);
+  });
+
   test("the metering point form gets the household to link to", async () => {
     await users("owner");
     const home = await household("Koti", [["owner", "OWNER"]]);

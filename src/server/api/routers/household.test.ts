@@ -182,6 +182,8 @@ describe("household and admin routers", { skip: url ? false : "TEST_DATABASE_URL
     assert.deepEqual(await call("me").household.selection(), {
       households: [{ id: home.id, name: "Koti" }, { id: cabin.id, name: "Mökki" }],
       selectedId: home.id,
+      role: "OWNER",
+      isInstanceAdmin: false,
     });
     assert.deepEqual(await devices(`energyapp-household=${cabin.id}`), ["cabin-shelly"]);
     // A household the user has nothing in is ignored.

@@ -9,6 +9,8 @@ import IconButton from "@mui/material/IconButton";
 import AccountCircle from "@mui/icons-material/AccountCircle";
 import MenuItem from "@mui/material/MenuItem";
 import Menu from "@mui/material/Menu";
+import Divider from "@mui/material/Divider";
+import { roleLabels } from "@energyapp/app/_components/Households/household-display";
 import { type Session } from "next-auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -38,7 +40,12 @@ import Button from "@mui/material/Button";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import { HOUSEHOLD_COOKIE } from "@energyapp/shared/constants";
 
-export type HouseholdSelection = { households: { id: number; name: string }[]; selectedId: number | null };
+export type HouseholdSelection = {
+  households: { id: number; name: string }[];
+  selectedId: number | null;
+  role: string | null;
+  isInstanceAdmin: boolean;
+};
 
 // Stores the choice for a year and reloads, so server pages, queries and the
 // WebSocket connection all pick up the new household.
@@ -176,6 +183,21 @@ export default function MenuAppBar({ session, userAccesses, homeWizardData, hous
         open={Boolean(anchorEl)}
         onClose={handleClose}
       >
+        <Box sx={{ px: 2, py: 1, maxWidth: 280 }}>
+          <Typography variant="subtitle2" noWrap>{session?.user?.name ?? session?.user?.email}</Typography>
+          {session?.user?.name && session.user.email && (
+            <Typography variant="body2" color="text.secondary" noWrap>{session.user.email}</Typography>
+          )}
+          {selectedHousehold && (
+            <Typography variant="body2" color="text.secondary" noWrap>
+              {selectedHousehold.name}: {householdSelection?.role ? roleLabels[householdSelection.role] : "jaettu käyttö"}
+            </Typography>
+          )}
+          {householdSelection?.isInstanceAdmin && (
+            <Typography variant="body2" color="text.secondary">Järjestelmän ylläpitäjä</Typography>
+          )}
+        </Box>
+        <Divider />
         <MenuItem onClick={handleLogout}>Kirjaudu ulos</MenuItem>
       </Menu>
     </div>

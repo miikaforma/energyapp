@@ -63,10 +63,20 @@ export const householdRouter = createTRPCRouter({
   })),
 
   /** The households data pages can show, and the selected one (ADR-0001). */
-  selection: protectedProcedure.query(({ ctx }) => ({
-    households: ctx.selectableHouseholds,
-    selectedId: ctx.selectedHouseholdId ?? ctx.selectableHouseholds[0]?.id ?? null,
-  })),
+  selection: protectedProcedure.query(async ({ ctx }) => {
+    const selectedId = ctx.selectedHouseholdId ?? ctx.selectableHouseholds[0]?.id ?? null;
+    // Role in the selected household; null when the user only has grants there.
+    const membership = selectedId == null ? null : await ctx.db.householdMember.findUnique({
+      where: { householdId_userId: { householdId: selectedId, userId: userIdOf(ctx) } },
+      select: { role: true },
+    });
+    return {
+      households: ctx.selectableHouseholds,
+      selectedId,
+      role: membership?.role ?? null,
+      isInstanceAdmin: ctx.isInstanceAdmin,
+    };
+  }),
 
   /** Households the user is a member of or has access to a data source in. */
   list: protectedProcedure.query(async ({ ctx }) => {

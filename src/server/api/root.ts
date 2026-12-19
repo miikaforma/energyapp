@@ -7,7 +7,6 @@ import { homewizardRouter } from "@energyapp/server/api/routers/homewizard";
 import { cbaseRouter } from "@energyapp/server/api/routers/cbase";
 import { solarmanRouter } from "@energyapp/server/api/routers/solarman";
 import { fingridRouter } from "@energyapp/server/api/routers/fingrid";
-import { pushSubscriptionRouter } from "@energyapp/server/api/routers/pushSubscription";
 import { shellyRouter } from "@energyapp/server/api/routers/shelly";
 import { tankilleRouter } from "@energyapp/server/api/routers/tankille";
 import { ruuviRouter } from "@energyapp/server/api/routers/ruuvi";
@@ -16,6 +15,7 @@ import { householdRouter } from "@energyapp/server/api/routers/household";
 import { adminRouter } from "@energyapp/server/api/routers/admin";
 import { credentialRouter } from "@energyapp/server/api/routers/credential";
 import { datahubSyncRouter } from "@energyapp/server/api/routers/datahubSync";
+import { notificationRouter } from "@energyapp/server/api/routers/notification";
 
 /**
  * This is the primary router for your server.
@@ -30,7 +30,6 @@ export const appRouter = createTRPCRouter({
   cbase: cbaseRouter,
   solarman: solarmanRouter,
   fingrid: fingridRouter,
-  pushSubscription: pushSubscriptionRouter,
   shelly: shellyRouter,
   tankille: tankilleRouter,
   ruuvi: ruuviRouter,
@@ -40,6 +39,7 @@ export const appRouter = createTRPCRouter({
   admin: adminRouter,
   credential: credentialRouter,
   datahubSync: datahubSyncRouter,
+  notification: notificationRouter,
 });
 
 // export type definition of API

@@ -57,7 +57,7 @@ export default function ShellyDevice({ device }: { device: Device }) {
 
     const handleEditNotifications = () => {
         handleMenuClose();
-        router.push(`/consumptions/shelly/device/notifications/${device.accessId}`);
+        router.push(`/settings/notifications`);
     };
 
     const getConsumptionValue = () => {

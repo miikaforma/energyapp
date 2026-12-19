@@ -89,6 +89,8 @@ model user {
   subscriptions userPushSubscription[]
   shellyGroups  shellyGroup[]
   shellyNotificationPreferences userShellyNotificationPreference[]
+  notificationPreferences notificationPreference[]
+  notificationSettings  notificationSettings?
 }
 
 model verification_token {
@@ -1437,4 +1439,68 @@ model homewizard_measurements {
 
   @@id([timestamp, unique_id])
   @@unique([timestamp, unique_id])
+}
+
+/// Notification event types (#54). The texts are written in src/server/notifications/texts.ts.
+enum notificationEventType {
+  SHELLY_RUN_STARTED
+  SHELLY_RUN_ENDED
+  SHELLY_OFFLINE
+  SHELLY_ONLINE
+  SPOT_PRICES_PUBLISHED
+  DATAHUB_LOGIN_REQUIRED
+}
+
+/// Something that happened, written by any program (ShellyLogger, DayAheadPrices,
+/// energyapp). "data" holds the facts; energyapp's WS process sends the pushes.
+/// An insert wakes the sender through the "notification_event" channel.
+model notificationEvent {
+  id               BigInt                 @id @default(autoincrement())
+  type             notificationEventType
+  deviceId         String?
+  groupKey         String?
+  datahubAccountId Int?
+  /// Pushes with the same tag replace each other on the phone (e.g. one Shelly run).
+  tag              String?
+  data             Json                   @default("{}")
+  occurredAt       DateTime               @default(now()) @db.Timestamptz(6)
+  createdAt        DateTime               @default(now()) @db.Timestamptz(6)
+  processedAt      DateTime?              @db.Timestamptz(6)
+  deliveries       notificationDelivery[]
+}
+
+/// Which events a user wants. target: '' (no target), 'device:<accessId>' or 'group:<groupKey>'.
+model notificationPreference {
+  id        Int                   @id @default(autoincrement())
+  userId    String
+  type      notificationEventType
+  target    String                @default("")
+  enabled   Boolean               @default(true)
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @default(now()) @updatedAt
+  user      user                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, target])
+}
+
+/// A user's quiet hours ("HH:MM", Helsinki time), for all of their notifications.
+model notificationSettings {
+  userId          String   @id
+  quietHoursStart String?
+  quietHoursEnd   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+  user            user     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Each event goes to each push endpoint at most once.
+model notificationDelivery {
+  id       BigInt            @id @default(autoincrement())
+  eventId  BigInt
+  userId   String
+  endpoint String
+  sentAt   DateTime          @default(now()) @db.Timestamptz(6)
+  event    notificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, endpoint])
 }

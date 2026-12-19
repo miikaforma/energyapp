@@ -5,6 +5,21 @@ export function registerPushNotifications(self: ServiceWorkerGlobalScope) {
                 const data = event.data.json();
                 console.log("Push json", data);
 
+                // energyapp's notification sender (#54) sends ready-made texts.
+                if (data.v === 2) {
+                    event.waitUntil(
+                        self.registration.showNotification(data.title || "EnergyApp", {
+                            body: data.body,
+                            icon: "/android-chrome-192x192.png",
+                            timestamp: data.timestamp,
+                            // A push with the same tag replaces the earlier one (e.g. one Shelly run).
+                            ...(data.tag ? { tag: data.tag, renotify: true } : {}),
+                            data: data,
+                        }),
+                    );
+                    return;
+                }
+
                 const title = titleBuilder(data) || "Default Title";
                 event.waitUntil(
                     self.registration.showNotification(title, {
@@ -34,7 +49,18 @@ export function registerPushNotifications(self: ServiceWorkerGlobalScope) {
 
     self.addEventListener("notificationclick", (event) => {
         event.notification.close();
-        const { type, date, eventType, deviceId, groupKey } = event.notification.data || {};
+        const { type, date, eventType, deviceId, groupKey, url } = event.notification.data || {};
+
+        if (typeof url === "string" && url.startsWith("/")) {
+            event.waitUntil(
+                self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+                    const client = clientList.find((item) => item.focused) ?? clientList[0];
+                    if (client) return client.focus().then(() => client.navigate(url));
+                    return self.clients.openWindow(url);
+                }),
+            );
+            return;
+        }
 
         event.waitUntil(
             self.clients

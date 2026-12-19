@@ -48,6 +48,10 @@ export const env = createEnv({
 
     VAPID_PUBLIC_KEY: z.string(),
     VAPID_PRIVATE_KEY: z.string(),
+    // Contact for push services (a mailto: or https: URL).
+    VAPID_SUBJECT: z.string().default("mailto:admin@localhost"),
+    // The notification sender in the WebSocket process (#54).
+    NOTIFICATIONS: z.enum(["on", "off"]).default("on"),
 
     CLOUDINARY_CLOUD_NAME: z.string(),
     CLOUDINARY_UPLOAD_PRESET: z.string(),
@@ -85,6 +89,8 @@ export const env = createEnv({
     ENTSOE_ENDPOINT: process.env.ENTSOE_ENDPOINT,
     VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
     VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+    VAPID_SUBJECT: process.env.VAPID_SUBJECT,
+    NOTIFICATIONS: process.env.NOTIFICATIONS,
     CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
     CLOUDINARY_UPLOAD_PRESET: process.env.CLOUDINARY_UPLOAD_PRESET,
     CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,

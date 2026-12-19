@@ -77,7 +77,7 @@ export default function ShellyGroup({ group, devices }: { group: DeviceGroup, de
 
     const handleEditNotifications = () => {
         handleMenuClose();
-        router.push(`/consumptions/shelly/group/notifications/${group.groupKey}`);
+        router.push(`/settings/notifications`);
     };
 
     const handleDeleteGroup = () => {

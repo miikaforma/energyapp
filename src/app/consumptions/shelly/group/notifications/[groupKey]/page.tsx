@@ -1,5 +1,6 @@
-import ShellyGroupNotificationForm from "@energyapp/app/_components/Forms/ShellyGroupNotificationForm";
+import { redirect } from "next/navigation";
 
-export default function GroupNotificationPage() {
-    return <ShellyGroupNotificationForm />;
+// Notification choices moved to Asetukset → Ilmoitukset (#54).
+export default function ShellyNotificationsMoved() {
+    redirect("/settings/notifications");
 }

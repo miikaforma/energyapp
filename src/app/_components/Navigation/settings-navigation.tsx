@@ -25,6 +25,7 @@ export default function SettingsNavigation({ hasSession, isInstanceAdmin }: { ha
                 <Radio.Button key='spotPrices' value='spotPrices'>Tuntihinnat</Radio.Button>
                 {hasSession && <Radio.Button key='meteringPoints' value='meteringPoints'>Sopimukset</Radio.Button>}
                 {hasSession && <Radio.Button key='households' value='households'>Kotitaloudet</Radio.Button>}
+                {hasSession && <Radio.Button key='notifications' value='notifications'>Ilmoitukset</Radio.Button>}
                 {isInstanceAdmin && <Radio.Button key='admin' value='admin'>Ylläpito</Radio.Button>}
             </Radio.Group>
         </>

@@ -61,10 +61,12 @@ try {
     "src/server/householdsMigration.test.ts",
     "src/server/serviceCredentialsMigration.test.ts",
     "src/server/datahubAccountScript.test.ts",
+    "src/server/notificationsMigration.test.ts",
     "src/server/authz.test.ts",
     "src/server/api/routers/household.test.ts",
     "src/server/api/routers/credential.test.ts",
     "src/server/api/routers/fingrid.test.ts",
+    "src/server/api/routers/notification.test.ts",
   ]) {
     // --test-force-exit: the app's modules keep connections open (e.g. the
     // HomeWizard LISTEN client). The timeout turns any hang into a failure.

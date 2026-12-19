@@ -34,3 +34,18 @@ INSERT INTO "userAccess" ("accessId", "type", "userId", "updatedAt") VALUES
 -- src/server/datahubAccountScript.test.ts.
 INSERT INTO "meteringPoint" ("metering_point_ean", "type", "updatedAt") VALUES
   ('ean-1', 'AG01', CURRENT_TIMESTAMP);
+
+-- Old Shelly notification preferences and push subscriptions (pre-#54), moved
+-- by the notifications migration and checked by
+-- src/server/notificationsMigration.test.ts.
+INSERT INTO user_shelly_notification_preference (user_id, scope_type, device_id, group_key, event_type, enabled, power_threshold_w, quiet_hours_enabled, quiet_hours_start, quiet_hours_end) VALUES
+  ('owner', 'DEVICE', 'shelly-2', NULL, 'DEVICE_POWER_STARTED', TRUE, 50, TRUE, '22:00', '07:00'),
+  ('owner', 'DEVICE', 'shelly-2', NULL, 'DEVICE_POWER_STOPPED', TRUE, NULL, FALSE, NULL, NULL),
+  ('owner', 'DEVICE', 'shelly-2', NULL, 'DEVICE_OFFLINE', FALSE, NULL, FALSE, NULL, NULL),
+  ('owner', 'GROUP', NULL, 'group_1', 'GROUP_POWER_STARTED', TRUE, NULL, FALSE, NULL, NULL),
+  ('family', 'DEVICE', 'shelly-1', NULL, 'DEVICE_ONLINE', TRUE, NULL, FALSE, NULL, NULL);
+
+INSERT INTO "userPushSubscription" ("endpoint", "p256dh", "auth", "spotPrices", "updatedAt", "userId") VALUES
+  ('https://push.test/owner-phone', 'k', 'a', TRUE, CURRENT_TIMESTAMP, 'owner'),
+  ('https://push.test/owner-laptop', 'k', 'a', TRUE, CURRENT_TIMESTAMP, 'owner'),
+  ('https://push.test/family', 'k', 'a', FALSE, CURRENT_TIMESTAMP, 'family');

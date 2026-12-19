@@ -120,7 +120,7 @@ export default async function RootLayout({
                         },
                       }} />
                       <AuthUpdater />
-                      <PushSubscriber applicationServerKey={env.VAPID_PUBLIC_KEY} />
+                      <PushSubscriber />
                       <MenuAppBar session={session} userAccesses={userAccesses} homeWizardData={homeWizardData} householdSelection={householdSelection} />
                       <BottomNav session={session} userAccesses={userAccesses}>
                         {children}

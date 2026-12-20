@@ -1,6 +1,6 @@
 'use client';
 
-import {Radio, type RadioChangeEvent} from "antd"
+import PeriodBar, { PERIOD } from "@energyapp/app/_components/Navigation/period-bar";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react"
 
@@ -31,8 +31,7 @@ export default function ProductionNavigation({ hasDatahub, hasSolarman }: Produc
     const [selectedType, setSelectedType] = useState(currentPage ?? 'datahub')
     const [selectedRange, setSelectedRange] = useState(currentRange ?? 'PT1H')
 
-    const onTypeChange = (e: RadioChangeEvent) => {
-        const value = e.target.value as string
+    const onTypeChange = (value: string) => {
         if (value === 'datahub' && selectedRange === 'year') {
             setSelectedRange('PT1H')
         }
@@ -40,8 +39,7 @@ export default function ProductionNavigation({ hasDatahub, hasSolarman }: Produc
         router.push(`/productions/${value}`)
     }
 
-    const onRangeChange = (e: RadioChangeEvent) => {
-        const value = e.target.value as string
+    const onRangeChange = (value: string) => {
         setSelectedRange(value)
         router.push(`/productions/${currentPage}/${value}`)
     }
@@ -51,28 +49,38 @@ export default function ProductionNavigation({ hasDatahub, hasSolarman }: Produc
     return (
         <>
             {hasBothTypes && (
-                <Radio.Group value={selectedType} onChange={onTypeChange} style={{ width: "100%", marginBottom: 12 }}>
-                    <Radio.Button key={'datahub'} value="datahub">Datahub</Radio.Button>
-                    <Radio.Button key={'solarman'} value="solarman">Solarman</Radio.Button>
-                </Radio.Group>
+                <PeriodBar
+                    value={selectedType}
+                    onChange={onTypeChange}
+                    options={[
+                        { value: "datahub", label: "Datahub" },
+                        { value: "solarman", label: "Solarman" },
+                    ]}
+                />
             )}
             {selectedType === 'datahub' && (
-                <Radio.Group value={selectedRange} onChange={onRangeChange} style={{ width: "100%", marginBottom: 12 }}>
-                    {/* <Radio.Button key={'P1Y'} value="P1Y">Vuosi</Radio.Button> */}
-                    <Radio.Button key={'P1M'} value="P1M">Kuukausi</Radio.Button>
-                    <Radio.Button key={'P1D'} value="P1D">Päivä</Radio.Button>
-                    <Radio.Button key={'PT1H'} value="PT1H">Tunti</Radio.Button>
-                    <Radio.Button key={'PT15M'} value="PT15M">15 Minuuttia</Radio.Button>
-                </Radio.Group>
+                <PeriodBar
+                    value={selectedRange}
+                    onChange={onRangeChange}
+                    options={[
+                        { value: "P1M", ...PERIOD.month },
+                        { value: "P1D", ...PERIOD.day },
+                        { value: "PT1H", ...PERIOD.hour },
+                        { value: "PT15M", ...PERIOD.min15 },
+                    ]}
+                />
             )}
             {selectedType === 'solarman' && (
-                <Radio.Group value={selectedRange} onChange={onRangeChange} style={{ width: "100%", marginBottom: 12 }}>
-                    {/* <Radio.Button key={'P1Y'} value="P1Y">Vuosi</Radio.Button> */}
-                    <Radio.Button key={'P1M'} value="P1M">Kuukausi</Radio.Button>
-                    <Radio.Button key={'P1D'} value="P1D">Päivä</Radio.Button>
-                    <Radio.Button key={'PT1H'} value="PT1H">Tunti</Radio.Button>
-                    <Radio.Button key={'PT15M'} value="PT15M">15 Minuuttia</Radio.Button>
-                </Radio.Group>
+                <PeriodBar
+                    value={selectedRange}
+                    onChange={onRangeChange}
+                    options={[
+                        { value: "P1M", ...PERIOD.month },
+                        { value: "P1D", ...PERIOD.day },
+                        { value: "PT1H", ...PERIOD.hour },
+                        { value: "PT15M", ...PERIOD.min15 },
+                    ]}
+                />
             )}
         </>
     )

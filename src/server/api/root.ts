@@ -16,6 +16,7 @@ import { adminRouter } from "@energyapp/server/api/routers/admin";
 import { credentialRouter } from "@energyapp/server/api/routers/credential";
 import { datahubSyncRouter } from "@energyapp/server/api/routers/datahubSync";
 import { notificationRouter } from "@energyapp/server/api/routers/notification";
+import { shellyRunRouter } from "@energyapp/server/api/routers/shellyRun";
 
 /**
  * This is the primary router for your server.
@@ -40,6 +41,7 @@ export const appRouter = createTRPCRouter({
   credential: credentialRouter,
   datahubSync: datahubSyncRouter,
   notification: notificationRouter,
+  shellyRun: shellyRunRouter,
 });
 
 // export type definition of API

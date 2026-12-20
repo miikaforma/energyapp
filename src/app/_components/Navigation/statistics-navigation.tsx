@@ -1,6 +1,6 @@
 "use client";
 
-import { Radio, type RadioChangeEvent } from "antd";
+import PeriodBar from "@energyapp/app/_components/Navigation/period-bar";
 import { useSession } from "next-auth/react";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -24,40 +24,20 @@ export default function StatisticsNavigation({ hasRuuvi }: StatisticsNavigationP
 
   const [selectedType, setSelectedType] = useState(currentPage ?? "fingrid");
 
-  const onTypeChange = (e: RadioChangeEvent) => {
-    const value = e.target.value as string;
+  const onTypeChange = (value: string) => {
     setSelectedType(value);
     router.push(`/statistics/${value}`);
   };
 
   return (
-    <Radio.Group
+    <PeriodBar
       value={selectedType}
       onChange={onTypeChange}
-      style={{ width: "100%", marginBottom: 12 }}
-    >
-      <Radio.Button key={"fingrid"} value="fingrid">
-        Fingrid
-      </Radio.Button>
-      {/*
-      <Radio.Button key={"fmi"} value="fmi">
-        Ilmatieteen laitos
-      </Radio.Button> */}
-      {status === "authenticated" && (
-        <>
-          <Radio.Button key={"solar"} value="solar">
-            Aurinko
-          </Radio.Button>
-          {/* <Radio.Button key={"tankille"} value="tankille">
-            Tankille
-          </Radio.Button> */}
-        </>
-      )}
-      {hasRuuvi && (
-        <Radio.Button key={"ruuvi"} value="ruuvi">
-          Ruuvi
-        </Radio.Button>
-      )}
-    </Radio.Group>
+      options={[
+        { value: "fingrid", label: "Fingrid" },
+        ...(status === "authenticated" ? [{ value: "solar", label: "Aurinko" }] : []),
+        ...(hasRuuvi ? [{ value: "ruuvi", label: "Ruuvi" }] : []),
+      ]}
+    />
   );
 }

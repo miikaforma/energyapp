@@ -1,7 +1,8 @@
 "use client";
 
 import { DayDatePicker } from "@energyapp/app/_components/FormItems/antd-day-datepicker";
-import { Col, Radio, type RadioChangeEvent, Row, Space, Table } from "antd";
+import { Col, Row, Space, Table } from "antd";
+import PeriodBar from "../Navigation/period-bar";
 const { Column } = Table;
 import { CaretRightFilled } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
@@ -163,8 +164,7 @@ export default function HomeWizardPage({ timePeriod }: HomeWizardPageProps) {
     setEndDate(end.hour(23).minute(59).second(59).millisecond(999));
   };
 
-  const changeSelectedDate = (e: RadioChangeEvent) => {
-    const val = e.target.value as string;
+  const changeSelectedDate = (val: string) => {
     setSelectedDate(val);
     if (val === "yesterday") {
       setStartDate(dayjs().subtract(1, "day").hour(0).minute(0).second(0).millisecond(0));
@@ -238,10 +238,14 @@ export default function HomeWizardPage({ timePeriod }: HomeWizardPageProps) {
   return (
     <Space orientation="vertical" className="text-center" style={{ width: "calc(100vw - 32px)" }}>
       {(timePeriod === TimePeriod.PT15M || timePeriod === TimePeriod.PT1H) && (
-        <Radio.Group value={selectedDate} onChange={changeSelectedDate} style={{ width: "100%", marginBottom: 12 }}>
-          <Radio.Button value="yesterday">Eilen</Radio.Button>
-          <Radio.Button value="today">Tänään</Radio.Button>
-        </Radio.Group>
+        <PeriodBar
+          value={selectedDate}
+          onChange={changeSelectedDate}
+          options={[
+            { value: "yesterday", label: "Eilen" },
+            { value: "today", label: "Tänään" },
+          ]}
+        />
       )}
 
       {filters()}

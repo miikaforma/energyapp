@@ -1,6 +1,7 @@
 'use client';
 
-import { Radio, type RadioChangeEvent } from "antd"
+import PeriodBar from "@energyapp/app/_components/Navigation/period-bar";
+import { BellOutlined, FileTextOutlined, HomeOutlined, ThunderboltOutlined, ToolOutlined } from "@ant-design/icons";
 import { usePathname, useRouter } from "next/navigation";
 
 export default function SettingsNavigation({ hasSession, isInstanceAdmin }: { hasSession: boolean; isInstanceAdmin: boolean }) {
@@ -14,20 +15,28 @@ export default function SettingsNavigation({ hasSession, isInstanceAdmin }: { ha
         }
     }
 
-    const onTabChange = (e: RadioChangeEvent) => {
-        router.push(`/settings/${e.target.value}`)
+    const onTabChange = (value: string) => {
+        router.push(`/settings/${value}`)
     }
 
     return (
         <>
-            <Radio.Group value={currentPage} onChange={onTabChange}
-                style={{ width: "100%", marginBottom: 12 }}>
-                <Radio.Button key='spotPrices' value='spotPrices'>Tuntihinnat</Radio.Button>
-                {hasSession && <Radio.Button key='meteringPoints' value='meteringPoints'>Sopimukset</Radio.Button>}
-                {hasSession && <Radio.Button key='households' value='households'>Kotitaloudet</Radio.Button>}
-                {hasSession && <Radio.Button key='notifications' value='notifications'>Ilmoitukset</Radio.Button>}
-                {isInstanceAdmin && <Radio.Button key='admin' value='admin'>Ylläpito</Radio.Button>}
-            </Radio.Group>
+            <PeriodBar
+                value={currentPage}
+                onChange={onTabChange}
+                scroll
+                options={[
+                    { value: "spotPrices", label: "Tuntihinnat", short: "Hinnat", icon: <ThunderboltOutlined /> },
+                    ...(hasSession
+                        ? [
+                              { value: "meteringPoints", label: "Sopimukset", icon: <FileTextOutlined /> },
+                              { value: "households", label: "Kotitaloudet", short: "Kodit", icon: <HomeOutlined /> },
+                              { value: "notifications", label: "Ilmoitukset", icon: <BellOutlined /> },
+                          ]
+                        : []),
+                    ...(isInstanceAdmin ? [{ value: "admin", label: "Ylläpito", icon: <ToolOutlined /> }] : []),
+                ]}
+            />
         </>
     )
 }

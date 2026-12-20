@@ -1,6 +1,6 @@
 'use client';
 
-import { Radio, type RadioChangeEvent } from "antd"
+import PeriodBar, { PERIOD } from "@energyapp/app/_components/Navigation/period-bar";
 import { usePathname, useRouter } from "next/navigation";
 import { TimePeriod } from "@energyapp/shared/enums";
 
@@ -15,20 +15,23 @@ export default function HomeWizardNavigation() {
         }
     }
 
-    const onRangeChange = (e: RadioChangeEvent) => {
-        router.push(`/homewizard/${e.target.value}`)
+    const onRangeChange = (value: string) => {
+        router.push(`/homewizard/${value}`)
     }
 
     return (
         <>
-            <Radio.Group value={currentPage} onChange={onRangeChange}
-                style={{ width: "100%", marginBottom: 12 }}>
-                <Radio.Button key={TimePeriod.P1Y} value={TimePeriod.P1Y}>Vuosi</Radio.Button>
-                <Radio.Button key={TimePeriod.P1M} value={TimePeriod.P1M}>Kuukausi</Radio.Button>
-                <Radio.Button key={TimePeriod.P1D} value={TimePeriod.P1D}>Päivä</Radio.Button>
-                <Radio.Button key={TimePeriod.PT1H} value={TimePeriod.PT1H}>Tunti</Radio.Button>
-                <Radio.Button key={TimePeriod.PT15M} value={TimePeriod.PT15M}>15 Minuuttia</Radio.Button>
-            </Radio.Group>
+            <PeriodBar
+                value={currentPage}
+                onChange={onRangeChange}
+                options={[
+                    { value: TimePeriod.P1Y, ...PERIOD.year },
+                    { value: TimePeriod.P1M, ...PERIOD.month },
+                    { value: TimePeriod.P1D, ...PERIOD.day },
+                    { value: TimePeriod.PT1H, ...PERIOD.hour },
+                    { value: TimePeriod.PT15M, ...PERIOD.min15 },
+                ]}
+            />
         </>
     )
 }

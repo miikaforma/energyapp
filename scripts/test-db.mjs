@@ -67,6 +67,7 @@ try {
     "src/server/api/routers/credential.test.ts",
     "src/server/api/routers/fingrid.test.ts",
     "src/server/api/routers/notification.test.ts",
+    "src/server/api/routers/shellyRun.test.ts",
   ]) {
     // --test-force-exit: the app's modules keep connections open (e.g. the
     // HomeWizard LISTEN client). The timeout turns any hang into a failure.

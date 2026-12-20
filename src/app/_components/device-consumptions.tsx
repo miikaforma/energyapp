@@ -8,7 +8,7 @@ import MelCloudEnergyReportPie from "@energyapp/app/_components/Charts/melcloud-
 import DateRangePicker from "@energyapp/app/_components/FormItems/date-range-picker";
 import EnergyCostReportTable from "./Tables/MelCloud/table-base";
 import { AlertWarning } from "./Alerts/alert-warning";
-import { Radio } from "antd";
+import PeriodBar, { PERIOD } from "@energyapp/app/_components/Navigation/period-bar";
 import { DayDatePicker } from "@energyapp/app/_components/FormItems/antd-day-datepicker";
 import { MonthDatePicker } from "@energyapp/app/_components/FormItems/antd-month-datepicker";
 import { YearDatePicker } from "@energyapp/app/_components/FormItems/antd-year-datepicker";
@@ -131,24 +131,16 @@ export default function DeviceConsumptions({
           onChange={onDeviceChange}
         />
       )}
-      <Radio.Group
+      <PeriodBar
         value={selectedRange}
-        onChange={(e) => onRangeChange(e.target.value)}
-        style={{ width: "100%", marginBottom: 12 }}
-      >
-        <Radio.Button key={"custom"} value="custom">
-          Mukautettu
-        </Radio.Button>
-        <Radio.Button key={"year"} value="yearly">
-          Vuosi
-        </Radio.Button>
-        <Radio.Button key={"month"} value="monthly">
-          Kuukausi
-        </Radio.Button>
-        <Radio.Button key={"day"} value="daily">
-          Päivä
-        </Radio.Button>
-      </Radio.Group>
+        onChange={onRangeChange}
+        options={[
+          { value: "custom", ...PERIOD.custom },
+          { value: "yearly", ...PERIOD.year },
+          { value: "monthly", ...PERIOD.month },
+          { value: "daily", ...PERIOD.day },
+        ]}
+      />
       {selectedRange === "custom" && (
         <DateRangePicker
           startDate={fromDate}

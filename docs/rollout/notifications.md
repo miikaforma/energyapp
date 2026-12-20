@@ -27,7 +27,7 @@ npx prisma migrate deploy
 - quiet hours: the first enabled ones of each user apply to all of their notifications;
 - users with any push subscription that had spot prices on get "Huomisen hinnat julkaistu".
 
-Cooldowns are gone. The second migration (#55) adds `shelly_run` (runs of consumption, written by ShellyLogger) and `shellyDeviceSettings`, and moves the power thresholds and offline delays from the old preferences there: per device, the highest value any user had set. Until #56 adds the form, change them in the database. It also adds `shelly_device_state.is_output_on`, `output_changed_at` and `shelly_device_output_event` with `IF NOT EXISTS`: production already has them from ShellyLogger's old script.
+Cooldowns are gone. The second migration (#55) adds `shelly_run` (runs of consumption, written by ShellyLogger) and `shellyDeviceSettings`, and moves the power thresholds and offline delays from the old preferences there: per device, the highest value any user had set. Household OWNER/ADMIN can change them on the device page with the "Asetukset" button (#56); empty uses the logger's default. It also adds `shelly_device_state.is_output_on`, `output_changed_at` and `shelly_device_output_event` with `IF NOT EXISTS`: production already has them from ShellyLogger's old script.
 
 You check the moved choices on Asetukset → Ilmoitukset in step 5.
 

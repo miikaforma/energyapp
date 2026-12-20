@@ -3,18 +3,21 @@
 import { DayDatePicker } from "@energyapp/app/_components/FormItems/antd-day-datepicker";
 import { api } from "@energyapp/trpc/react";
 import {
+  Button,
+  Card,
   Col,
-  Radio,
-  type RadioChangeEvent,
+  Modal,
   Row,
   Space,
+  Statistic,
   Table,
+  Tabs,
   Tag,
   Switch,
-  Tooltip,
+  Typography,
 } from "antd";
-const { Column, ColumnGroup } = Table;
-import { CaretRightFilled } from "@ant-design/icons";
+const { Column } = Table;
+import { ArrowLeftOutlined, CaretRightFilled, SettingOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
@@ -37,24 +40,24 @@ import { YearRangeDatePicker } from "@energyapp/app/_components/FormItems/antd-y
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import useGetShellyRange from "@energyapp/app/_hooks/queries/shelly/useGetShellyRange";
 import useGetShellyConsumptions from "@energyapp/app/_hooks/queries/shelly/useGetShellyConsumptions";
-import { Box, CircularProgress, Fab } from "@mui/material";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import { CircularProgress } from "@mui/material";
+import PeriodBar, { PERIOD } from "../Navigation/period-bar";
 import {
   convertAmps,
   convertFrequency,
+  convertMilliwatts,
   convertVoltage,
   convertWatts,
   getTemperatureC,
 } from "@energyapp/utils/powerHelpers";
-import ShellySummary from "../Descriptions/shelly-summary";
-import ShellyDeviceList from "../Shelly/device-list";
 import useGetShellyGroup from "@energyapp/app/_hooks/queries/shelly/useGetShellyGroup";
-import useGetShellyDevicesWithInfo from "@energyapp/app/_hooks/queries/shelly/useGetShellyDevicesWithInfo";
-import { Accordion, AccordionSummary, AccordionDetails } from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import useGetSolarmanProductions from "@energyapp/app/_hooks/queries/useGetSolarmanProductions";
 import { ProductionConsumptionDiffColumn } from "../ColumnRenders/production-consumption-diff";
 import { DateNoWrap } from "../ColumnRenders/date-nowrap";
+import ShellyRunTable, { formatEnergy, useShellyRuns } from "../Shelly/run-history";
+import { formatDuration } from "@energyapp/utils/scheduleDisplay";
+import { dateToShortSpotTimeString } from "@energyapp/utils/timeHelpers";
+import ShellyDeviceSettings from "../Shelly/device-settings";
 
 dayjs.extend(isSameOrAfter);
 dayjs.extend(isSameOrBefore);
@@ -181,7 +184,7 @@ export default function ShellyConsumptionPage({
   );
 
   const [showNonZero, setShowNonZero] = useState(true);
-  const [isAccordionExpanded, setAccordionExpanded] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const utils = api.useUtils();
 
@@ -208,8 +211,15 @@ export default function ShellyConsumptionPage({
     id: shellyId,
   });
 
-  const { data: group } = useGetShellyGroup({ groupKey: shellyId });
-  const { data: devices } = useGetShellyDevicesWithInfo({ deviceIds: group?.devices.map((device) => device.accessId), enabled: isAccordionExpanded && viewType === ShellyViewType.GROUP });
+  const { data: group } = useGetShellyGroup({
+    groupKey: viewType === ShellyViewType.GROUP ? shellyId : undefined,
+  });
+  const runs = useShellyRuns({
+    target: viewType === ShellyViewType.DEVICE ? "DEVICE" : "GROUP",
+    id: shellyId,
+    from: startDate,
+    to: endDate,
+  });
 
   
   // Get productions
@@ -275,8 +285,7 @@ export default function ShellyConsumptionPage({
   };
 
   // When selected date from the quick menu changes
-  const changeSelectedDate = (e: RadioChangeEvent) => {
-    const selectedDate = e.target.value as string;
+  const changeSelectedDate = (selectedDate: string) => {
     setSelectedDate(selectedDate);
     switch (selectedDate) {
       case "yesterday": {
@@ -401,330 +410,216 @@ export default function ShellyConsumptionPage({
     }
   };
 
-  const onRangeChange = (e: RadioChangeEvent) => {
-    const value = e.target.value as string;
-    router.push(`${value}`);
-  };
 
   // Filter data based on toggle
   const filteredConsumptions = showNonZero
     ? shellyConsumptions?.consumptions.filter((item) => item.consumption > 0)
     : shellyConsumptions?.consumptions;
 
-  return (
-    <Space
-      orientation="vertical"
-      className="text-center"
-      style={{ width: "calc(100vw - 32px)" }}
-    >
-      <Radio.Group
-        value={timePeriod}
-        onChange={onRangeChange}
-        style={{ width: "100%", marginBottom: 12 }}
-      >
-        <Radio.Button key={TimePeriod.P1Y} value={TimePeriod.P1Y}>
-          Vuosi
-        </Radio.Button>
-        <Radio.Button key={TimePeriod.P1M} value={TimePeriod.P1M}>
-          Kuukausi
-        </Radio.Button>
-        <Radio.Button key={TimePeriod.P1D} value={TimePeriod.P1D}>
-          Päivä
-        </Radio.Button>
-        <Radio.Button key={TimePeriod.PT1H} value={TimePeriod.PT1H}>
-          Tunti
-        </Radio.Button>
-        <Radio.Button key={TimePeriod.PT15M} value={TimePeriod.PT15M}>
-          15 Minuuttia
-        </Radio.Button>
-      </Radio.Group>
-      {(timePeriod === TimePeriod.PT15M || timePeriod === TimePeriod.PT1H) && (
-        <Radio.Group
-          value={selectedDate}
-          onChange={changeSelectedDate}
-          style={{ width: "100%", marginBottom: 12 }}
-        >
-          <Radio.Button value="yesterday">Eilen</Radio.Button>
-          <Radio.Button value="today">Tänään</Radio.Button>
-        </Radio.Group>
-      )}
-      {filters()}
+  const summary = shellyConsumptions?.summary;
+  const title = shellyConsumptions?.title ?? group?.name ?? "";
+  const extraValues = (record: ShellyConsumption) => [
+    { label: "Lämpötila", value: getTemperatureC(record.avg_temperature_c) },
+    { label: "Jännite", value: convertVoltage(record.avg_voltage) },
+    { label: "Taajuus", value: convertFrequency(record.avg_freq) },
+    { label: "Virta", value: convertAmps(record.avg_current) },
+  ];
 
-      {/* <Box
-        sx={{
-          position: "fixed",
-          bottom: 69,
-          left: 16,
-          zIndex: 1000, // Ensure it stays above other elements
-          textAlign: "left",
-        }}
-      >
-        <Button
-          variant="outlined"
-          startIcon={<ArrowBackIcon />}
-          href="/consumptions/shelly"
-        >
-          Takaisin laitevalintaan
-        </Button>
-      </Box> */}
-
-      <Fab
-        variant="extended"
-        size="small"
-        color="primary"
-        onClick={(e) => {
-          e.preventDefault();
-          router.push("/consumptions/shelly");
-        }}
-        sx={{ position: "fixed", bottom: 69, right: 16 }}
-      >
-        <ArrowBackIcon sx={{ mr: 1 }} />
-        Takaisin laitevalintaan
-      </Fab>
-
-      {viewType === ShellyViewType.GROUP && (
-        <Accordion
-          sx={{ mt: 2, backgroundImage: 'linear-gradient(to bottom right, var(--tw-gradient-stops))' }}
-          onChange={(event, expanded) => setAccordionExpanded(expanded)}
-        >
-          <AccordionSummary sx={{ backgroundColor: '#1e1e1e' }} expandIcon={<ExpandMoreIcon />}>
-            <span>Ryhmän laitteet</span>
-          </AccordionSummary>
-          <AccordionDetails sx={{ px: 0, py: 2 }}>
-            {isAccordionExpanded && devices && <ShellyDeviceList devices={devices} />}
-          </AccordionDetails>
-        </Accordion>
-      )}
-
-      <ShellySummary response={shellyConsumptions} />
-
-      <Box textAlign="left">
+  const consumptionTable = (
+    <>
+      <div style={{ textAlign: "left", marginBottom: 8 }}>
         <Switch
           checked={showNonZero}
           onChange={(checked) => setShowNonZero(checked)}
-          checkedChildren="Näytä vain kulutusta"
-          unCheckedChildren="Näytä kaikki arvot"
+          checkedChildren="Vain kulutus"
+          unCheckedChildren="Kaikki rivit"
         />
-      </Box>
-      <Table
-        rowClassName={(record, _index) =>
-          isCurrentTimePeriod(record.time) ? "table-row-current" : ""
-        }
-        rowKey={"time"}
-        size={"small"}
+      </div>
+      <Table<ShellyConsumption>
+        rowClassName={(record) => (isCurrentTimePeriod(record.time) ? "table-row-current" : "")}
+        rowKey="time"
+        size="small"
         dataSource={filteredConsumptions}
         pagination={false}
         loading={isLoading}
+        expandable={{
+          expandRowByClick: true,
+          expandedRowRender: (record) => (
+            <Space wrap size={[16, 4]}>
+              {extraValues(record).map(({ label, value }) => (
+                <span key={label}>
+                  <Typography.Text type="secondary">{label}: </Typography.Text>
+                  {value}
+                </span>
+              ))}
+            </Space>
+          ),
+        }}
       >
-        <ColumnGroup title={shellyConsumptions?.title ?? ""}>
-          <Column
-            title=""
-            dataIndex="time"
-            key="current"
-            width={30}
-            render={(data: string | number | Date) => (
-              <>{isCurrentTimePeriod(data) && <CaretRightFilled />}</>
-            )}
-          />
-          <Column
-            title="Aika"
-            dataIndex="time"
-            key="time"
-            render={(data: Dayjs) => <DateNoWrap date={data} timePeriod={timePeriod} />}
-          />
-
-          {/* <Column title="Laite" dataIndex="device_name" key="device_id" /> */}
-
-          <Column
-            title="Kulutus"
-            dataIndex="consumption"
-            key="consumption"
-            render={(data: number, record: ShellyConsumption) => {
-              const getProductionNode = () => {
-                if (productionLoading) {
-                  return <CircularProgress />;
-                }
-
-                const production = productions.find((prod) =>
-                  dayjs(prod.time).isSame(dayjs(record.time))
-                );
-
-                return ProductionConsumptionDiffColumn({
-                  production: production?.production ?? 0,
-                  consumption: record.consumption,
-                  time: dayjs(production?.time ?? record.time),
-                  timePeriod,
-                });
-              };
-
-              return getProductionNode()
-            }}
-          />
-
-          {/* <Column
-            title="Tuotanto"
-            dataIndex="production"
-            key="production"
-            render={(data: number, record: ShellyConsumption) => {
-              if (productionLoading) {
-                return <CircularProgress />;
-              }
-
-              const production = productions.find((prod) =>
-                dayjs(prod.time).isSame(dayjs(record.time))
-              );
-
-              return ProductionConsumptionDiffColumn({
-                production: production?.production ?? 0,
-                consumption: record.consumption,
-                time: dayjs(production?.time ?? record.time),
-                timePeriod,
-              });
-            }}
-          /> */}
-
-          {/* <Column
-            title="Teho"
-            dataIndex="avg_apower"
-            key="avg_apower"
-            render={(data: string) => (
-              <span style={{ color: data === "0" ? gray[1] : "inherit" }}>
-                {convertWatts(parseFloat(data))}
-              </span>
-            )}
-          /> */}
-
-          {/* <Column
-          title="Lämpötila (°C)"
-          dataIndex="avg_temperature_c"
-          key="avg_temperature_c"
-          render={(data: number) => getTemperatureC(data)}
-        /> */}
-
-          <Column
-            title="Muut tiedot"
-            dataIndex="device_id"
-            key="device_id"
-            width={100}
-            align="center"
-            render={(device_id: string, record: ShellyConsumption) => {
-              return (
-                <Row gutter={[4, 4]}>
-                  <Col span={24}>
-                    <Tooltip title="Teho (keskimääräinen)">
-                      <Tag
-                        style={{
-                          width: "80px",
-                          display: "inline-block",
-                          textAlign: "center",
-                        }}
-                      >
-                        {convertWatts(record.avg_apower)}
-                      </Tag>
-                    </Tooltip>
-                  </Col>
-                  <Col span={24}>
-                    <Tooltip title="Lämpötila (keskimääräinen)">
-                      <Tag
-                        style={{
-                          width: "80px",
-                          display: "inline-block",
-                          textAlign: "center",
-                        }}
-                      >
-                        {getTemperatureC(record.avg_temperature_c)}
-                      </Tag>
-                    </Tooltip>
-                  </Col>
-                  <Col span={24}>
-                    <Tooltip title="Jännite (keskimääräinen)">
-                      <Tag
-                        style={{
-                          width: "80px",
-                          display: "inline-block",
-                          textAlign: "center",
-                        }}
-                      >
-                        {convertVoltage(record.avg_voltage)}
-                      </Tag>
-                    </Tooltip>
-                  </Col>
-                  <Col span={24}>
-                    <Tooltip title="Taajuus (keskimääräinen)">
-                      <Tag
-                        style={{
-                          width: "80px",
-                          display: "inline-block",
-                          textAlign: "center",
-                        }}
-                      >
-                        {convertFrequency(record.avg_freq)}
-                      </Tag>
-                    </Tooltip>
-                  </Col>
-                  <Col span={24}>
-                    <Tooltip title="Virta (keskimääräinen)">
-                      <Tag
-                        style={{
-                          width: "80px",
-                          display: "inline-block",
-                          textAlign: "center",
-                        }}
-                      >
-                        {convertAmps(record.avg_current)}
-                      </Tag>
-                    </Tooltip>
-                  </Col>
-                </Row>
-              );
-            }}
-          />
-          {/* <Column
-          title="Lämpötila (°F)"
-          dataIndex="avg_temperature_f"
-          key="avg_temperature_f"
-        /> */}
-
-          {/* <Column
-          title="Jännite (V)"
-          dataIndex="avg_voltage"
-          key="avg_voltage"
-          render={(data: number) => convertVoltage(data)}
+        <Column
+          title=""
+          dataIndex="time"
+          key="current"
+          width={24}
+          render={(data: string | number | Date) => <>{isCurrentTimePeriod(data) && <CaretRightFilled />}</>}
         />
         <Column
-          title="Taajuus (Hz)"
-          dataIndex="avg_freq"
-          key="avg_freq"
-          render={(data: number) => convertFrequency(data)}
+          title="Aika"
+          dataIndex="time"
+          key="time"
+          render={(data: Dayjs) => <DateNoWrap date={data} timePeriod={timePeriod} />}
         />
         <Column
-          title="Virta (A)"
-          dataIndex="avg_current"
-          key="avg_current"
-          render={(data: number) => convertAmps(data)}
-        /> */}
-
-          {/* <Column
-          title={electricityPriceTitle()}
-          dataIndex="price"
-          key="electricity_price"
-          render={(_data: number, row: ISpotPrice) =>
-            ElectricitySpotPrice({ spotPrice: row })
-          }
-        /> */}
-          {/* {(timePeriod === TimePeriod.PT15M ||
-          timePeriod === TimePeriod.PT1H) && (
-          <Column
-            title="Sähkön hinta"
-            dataIndex="price"
-            key="full_price"
-            render={(_data: number, row: ISpotPrice) =>
-              ElectricityPrice(row, settings)
+          title="Kulutus"
+          dataIndex="consumption"
+          key="consumption"
+          render={(_data: number, record: ShellyConsumption) => {
+            if (productionLoading) {
+              return <CircularProgress size={16} />;
             }
-          />
-        )} */}
-        </ColumnGroup>
+            const production = productions.find((prod) => dayjs(prod.time).isSame(dayjs(record.time)));
+            return ProductionConsumptionDiffColumn({
+              production: production?.production ?? 0,
+              consumption: record.consumption,
+              time: dayjs(production?.time ?? record.time),
+              timePeriod,
+            });
+          }}
+        />
+        <Column
+          title="Teho"
+          dataIndex="avg_apower"
+          key="avg_apower"
+          align="right"
+          render={(data: number) => convertWatts(data)}
+        />
       </Table>
+    </>
+  );
+
+  return (
+    <Space orientation="vertical" size={12} style={{ width: "calc(100vw - 32px)", maxWidth: 960 }}>
+      <Row align="middle" wrap={false} gutter={8}>
+        <Col flex="none">
+          <Button
+            type="text"
+            icon={<ArrowLeftOutlined />}
+            onClick={() => router.push("/consumptions/shelly")}
+            aria-label="Takaisin laitevalintaan"
+          />
+        </Col>
+        <Col flex="auto" style={{ minWidth: 0, textAlign: "left" }}>
+          <Typography.Title level={4} style={{ margin: 0 }} ellipsis>
+            {title}
+          </Typography.Title>
+        </Col>
+        {viewType === ShellyViewType.DEVICE && (
+          <Col flex="none">
+            <Button icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)}>
+              Asetukset
+            </Button>
+          </Col>
+        )}
+      </Row>
+
+      {viewType === ShellyViewType.GROUP && group && group.devices.length > 0 && (
+        <div style={{ textAlign: "left" }}>
+          {group.devices.map((device) => (
+            <Tag
+              key={device.accessId}
+              style={{ cursor: "pointer", marginBottom: 4 }}
+              onClick={() => router.push(`/consumptions/shelly/device/${device.accessId}`)}
+            >
+              {device.accessName ?? device.accessId}
+            </Tag>
+          ))}
+        </div>
+      )}
+
+      <PeriodBar
+        value={timePeriod}
+        onChange={(value) => router.push(`${value}`)}
+        style={{ marginBottom: 0 }}
+        block
+        options={[
+          { value: TimePeriod.P1Y, ...PERIOD.year },
+          { value: TimePeriod.P1M, ...PERIOD.month },
+          { value: TimePeriod.P1D, ...PERIOD.day },
+          { value: TimePeriod.PT1H, ...PERIOD.hour },
+          { value: TimePeriod.PT15M, ...PERIOD.min15 },
+        ]}
+      />
+
+      <Row gutter={8} align="middle" wrap={false}>
+        {(timePeriod === TimePeriod.PT15M || timePeriod === TimePeriod.PT1H) && (
+          <Col flex="none">
+            <PeriodBar
+              value={selectedDate}
+              onChange={changeSelectedDate}
+              style={{ marginBottom: 0 }}
+              options={[
+                { value: "yesterday", label: "Eilen" },
+                { value: "today", label: "Tänään" },
+              ]}
+            />
+          </Col>
+        )}
+        <Col flex="auto" style={{ minWidth: 0 }}>
+          {filters()}
+        </Col>
+      </Row>
+
+      <Row gutter={[8, 8]}>
+        <Col xs={12} sm={8}>
+          <Card size="small">
+            <Statistic title="Kulutus yhteensä" value={summary ? convertMilliwatts(summary.total) : "–"} />
+          </Card>
+        </Col>
+        <Col xs={12} sm={8}>
+          <Card size="small">
+            <Statistic
+              title={
+                summary?.highest?.consumption
+                  ? `Suurin ${dateToShortSpotTimeString(summary.highest.time, timePeriod)}`
+                  : "Suurin kulutus"
+              }
+              value={summary?.highest?.consumption ? convertMilliwatts(summary.highest.consumption) : "–"}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} sm={8}>
+          <Card size="small">
+            <Statistic
+              title={`Kulutusjaksot (${runs.runs.length})`}
+              value={runs.runs.length ? `${formatDuration(runs.totalMs)} · ${formatEnergy(runs.totalWh)}` : "–"}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      <Tabs
+        defaultActiveKey="consumption"
+        items={[
+          { key: "consumption", label: "Kulutus", children: consumptionTable },
+          {
+            key: "runs",
+            label: `Kulutusjaksot${runs.runs.length ? ` (${runs.runs.length})` : ""}`,
+            children: <ShellyRunTable query={runs} />,
+          },
+        ]}
+      />
+
+      {viewType === ShellyViewType.DEVICE && (
+        <Modal
+          title="Laitteen asetukset"
+          open={settingsOpen}
+          onCancel={() => setSettingsOpen(false)}
+          footer={null}
+          destroyOnHidden
+        >
+          <ShellyDeviceSettings deviceId={shellyId} onSaved={() => setSettingsOpen(false)} />
+        </Modal>
+      )}
     </Space>
   );
 }

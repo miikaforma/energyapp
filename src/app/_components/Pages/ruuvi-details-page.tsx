@@ -6,8 +6,6 @@
 import RuuviImageUpload from "../RuuviImageUpload";
 import {
   Col,
-  Radio,
-  type RadioChangeEvent,
   Row,
   Space,
 } from "antd";
@@ -25,6 +23,7 @@ import useGetRuuviDetails from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviD
 import { Avatar, ButtonBase, Fab, Typography } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { DayRangeDatePicker } from "../FormItems/antd-day-range-datepicker";
+import PeriodBar, { PERIOD } from "../Navigation/period-bar";
 import RuuviChart from "../Charts/ruuvi-chart";
 import { getPictureUrl, transformRuuviDataToChartResponse } from "@energyapp/utils/ruuviHelpers";
 import useGetRuuviDevice from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviDevice";
@@ -91,8 +90,7 @@ export default function RuuviDetailsPage({
     );
   };
 
-  const onRangeChange = (e: RadioChangeEvent) => {
-    const value = e.target.value as string;
+  const onRangeChange = (value: string) => {
     router.push(`${value}`);
   };
 
@@ -113,18 +111,14 @@ export default function RuuviDetailsPage({
       style={{ width: "calc(100vw - 32px)" }}
     >
       <RuuviImageUpload deviceId={ruuviId ?? ""} inputRef={inputRef} />
-      <Radio.Group
+      <PeriodBar
         value={timePeriod}
         onChange={onRangeChange}
-        style={{ width: "100%", marginBottom: 12 }}
-      >
-        <Radio.Button key={TimePeriod.PT15M} value={TimePeriod.PT15M}>
-          15 Minuuttia
-        </Radio.Button>
-        <Radio.Button key={TimePeriod.PT5M} value={TimePeriod.PT5M}>
-          5 Minuuttia
-        </Radio.Button>
-      </Radio.Group>
+        options={[
+          { value: TimePeriod.PT15M, ...PERIOD.min15 },
+          { value: TimePeriod.PT5M, ...PERIOD.min5 },
+        ]}
+      />
       <DayRangeDatePicker
         startDate={startDate}
         endDate={endDate}

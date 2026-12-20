@@ -5,12 +5,11 @@ import { api } from "@energyapp/trpc/react";
 import {
   Button,
   Col,
-  Radio,
-  type RadioChangeEvent,
   Row,
   Space,
   Table,
 } from "antd";
+import PeriodBar from "../Navigation/period-bar";
 const { Column } = Table;
 import {
   CalendarOutlined,
@@ -266,8 +265,7 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
   };
 
   // When selected date from the quick menu changes
-  const changeSelectedDate = (e: RadioChangeEvent) => {
-    const selectedDate = e.target.value as string;
+  const changeSelectedDate = (selectedDate: string) => {
     setSelectedDate(selectedDate);
     switch (selectedDate) {
       case "yesterday": {
@@ -466,15 +464,15 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
       style={{ width: "calc(100vw - 32px)" }}
     >
       {(timePeriod === TimePeriod.PT15M || timePeriod === TimePeriod.PT1H) && (
-        <Radio.Group
+        <PeriodBar
           value={selectedDate}
           onChange={changeSelectedDate}
-          style={{ width: "100%", marginBottom: 12 }}
-        >
-          <Radio.Button value="yesterday">Eilen</Radio.Button>
-          <Radio.Button value="today">Tänään</Radio.Button>
-          <Radio.Button value="tomorrow">Huomenna</Radio.Button>
-        </Radio.Group>
+          options={[
+            { value: "yesterday", label: "Eilen" },
+            { value: "today", label: "Tänään" },
+            { value: "tomorrow", label: "Huomenna" },
+          ]}
+        />
       )}
       {filters()}
       <SpotPriceSummary spotResponse={spotResponse} settings={settings} />

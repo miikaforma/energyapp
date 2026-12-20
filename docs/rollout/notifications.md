@@ -29,6 +29,10 @@ npx prisma migrate deploy
 
 Cooldowns are gone. The second migration (#55) adds `shelly_run` (runs of consumption, written by ShellyLogger) and `shellyDeviceSettings`, and moves the power thresholds and offline delays from the old preferences there: per device, the highest value any user had set. Household OWNER/ADMIN can change them on the device page with the "Asetukset" button (#56); empty uses the logger's default. It also adds `shelly_device_state.is_output_on`, `output_changed_at` and `shelly_device_output_event` with `IF NOT EXISTS`: production already has them from ShellyLogger's old script.
 
+The third migration (#52), `20261221000000_datahub_login_notice`, adds `datahubAccount.loginNotifiedAt`: when the admins were last told that an account needs a login. The first 401 notifies them, a reminder follows every 24 hours (with `DATAHUB_SYNC=on`), and a working fetch clears it. Instance admins turn the push on at Asetukset → Ilmoitukset → Ylläpito.
+
+**Production (2026-12-20):** the first two migrations were already applied to the production database by mistake, so `migrate status` lists only `20261221000000_datahub_login_notice` as pending. Their data moves ran then: choices changed in the old app after that aren't carried over.
+
 You check the moved choices on Asetukset → Ilmoitukset in step 5.
 
 ## 4. Environment

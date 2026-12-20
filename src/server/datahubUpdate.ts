@@ -126,11 +126,52 @@ const recordLoginStatus = async (db: PrismaClient, outcomes: { accountId?: numbe
     if (status === "login_required") expired.add(accountId);
     else if (FETCHED.includes(status)) working.add(accountId);
   }
-  if (expired.size > 0) {
-    await db.datahubAccount.updateMany({ where: { id: { in: [...expired] }, loginRequiredAt: null }, data: { loginRequiredAt: new Date() } });
+  for (const id of expired) {
+    // Only the first 401 sets the time and notifies the admins (#52).
+    const now = new Date();
+    const { count } = await db.datahubAccount.updateMany({
+      where: { id, loginRequiredAt: null },
+      data: { loginRequiredAt: now, loginNotifiedAt: now },
+    });
+    if (count > 0) await notifyLoginRequired(db, id, now, now);
   }
   const recovered = [...working].filter((id) => !expired.has(id));
   if (recovered.length > 0) {
-    await db.datahubAccount.updateMany({ where: { id: { in: recovered }, loginRequiredAt: { not: null } }, data: { loginRequiredAt: null } });
+    await db.datahubAccount.updateMany({
+      where: { id: { in: recovered }, loginRequiredAt: { not: null } },
+      data: { loginRequiredAt: null, loginNotifiedAt: null },
+    });
   }
+};
+
+/** Pushes of one account replace each other on the phone. */
+const notifyLoginRequired = (db: PrismaClient, accountId: number, since: Date, at: Date, reminder = false) =>
+  db.notificationEvent.create({
+    data: {
+      type: "DATAHUB_LOGIN_REQUIRED",
+      datahubAccountId: accountId,
+      tag: `datahub-login-${accountId}`,
+      occurredAt: at,
+      data: { since: since.toISOString(), reminder },
+    },
+  });
+
+/** How often the admins are reminded while an account still needs a login. */
+export const LOGIN_REMINDER_MS = 24 * 3600 * 1000;
+
+/** Reminds the admins once a day about each account that still needs a login (#52). */
+export const remindDatahubLogins = async (db: PrismaClient, now = new Date()) => {
+  const due = await db.datahubAccount.findMany({
+    where: { loginRequiredAt: { not: null }, loginNotifiedAt: { lte: new Date(now.getTime() - LOGIN_REMINDER_MS) } },
+    select: { id: true, loginRequiredAt: true, loginNotifiedAt: true },
+  });
+  for (const account of due) {
+    // Conditional, so two processes can't both remind.
+    const { count } = await db.datahubAccount.updateMany({
+      where: { id: account.id, loginNotifiedAt: account.loginNotifiedAt },
+      data: { loginNotifiedAt: now },
+    });
+    if (count > 0) await notifyLoginRequired(db, account.id, account.loginRequiredAt!, now, true);
+  }
+  return due.length;
 };

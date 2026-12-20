@@ -6,6 +6,7 @@ import webpush, { WebPushError } from "web-push";
 import type { PrismaClient } from "@energyapp/generated/client";
 import { env } from "@energyapp/env";
 import { buildMessage, DELIVERY, inQuietHours, type EventFacts, type PushMessage } from "@energyapp/server/notifications/texts";
+import { getUserStatus } from "@energyapp/server/userStatus";
 
 // The one notification sender (#54): runs in the WebSocket server process,
 // woken by the "notification_event" channel and every 30 s as a backup.
@@ -79,6 +80,10 @@ export const findRecipients = async (db: PrismaClient, event: { type: EventFacts
     });
     const allowed = new Set(visible.map((row) => row.userId));
     userIds = userIds.filter((userId) => allowed.has(userId));
+  } else if (event.type === "DATAHUB_LOGIN_REQUIRED") {
+    // Only to those who are still instance admins (a Keycloak role, cached).
+    const admins = await Promise.all(userIds.map(async (userId) => ((await getUserStatus(db, userId)).isInstanceAdmin ? userId : null)));
+    userIds = admins.filter((userId): userId is string => userId !== null);
   }
   return userIds;
 };

@@ -4,7 +4,7 @@ import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
 
 import type { PrismaClient } from "@energyapp/generated/client";
-import { refreshEnergies, updateDatahubPoints, type DatahubPointResult } from "@energyapp/server/datahubUpdate";
+import { refreshEnergies, remindDatahubLogins, updateDatahubPoints, type DatahubPointResult } from "@energyapp/server/datahubUpdate";
 import { describeDatahubProblem } from "@energyapp/shared/datahubStatus";
 import {
   DEFAULT_SCHEDULE,
@@ -118,6 +118,7 @@ export const startDatahubSync = (db: PrismaClient) => {
     try {
       const { households, points, problems } = await syncDatahub(db);
       if (households > 0) info(`Datahub sync done: ${households} households, ${points} metering points, ${problems} with problems`);
+      await remindDatahubLogins(db);
     } catch (error) {
       warn(`Datahub sync failed: ${String(error)}`);
     } finally {

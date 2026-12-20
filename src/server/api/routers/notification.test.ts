@@ -87,6 +87,25 @@ describe("notification sender and settings", { skip: url ? false : "TEST_DATABAS
     assert.deepEqual(await run(), { events: 0, sent: 0 });
   });
 
+  test("the Datahub login push goes only to users who are still instance admins (#52)", async () => {
+    // Both chose it while admins; only the owner still is.
+    await db.notificationPreference.create({ data: { userId: "owner", type: "DATAHUB_LOGIN_REQUIRED", target: "" } });
+    await db.notificationPreference.create({ data: { userId: "viewer", type: "DATAHUB_LOGIN_REQUIRED", target: "" } });
+    setAdmins("owner");
+    await db.datahubAccount.deleteMany(); // left by other test files
+    const account = await db.datahubAccount.create({ data: { name: "Miika", endpoint: "http://logger:80" } });
+    await db.notificationEvent.create({
+      data: { type: "DATAHUB_LOGIN_REQUIRED", datahubAccountId: account.id, tag: `datahub-login-${account.id}`, occurredAt: now, data: { since: now.toISOString(), reminder: false } },
+    });
+
+    assert.deepEqual(await run(), { events: 1, sent: 2 });
+    assert.deepEqual(sent.map((s) => s.endpoint).sort(), ["https://push.test/owner-laptop", "https://push.test/owner-phone"]);
+    assert.equal(sent[0]!.title, "Datahub-tili vaatii kirjautumisen");
+    assert.match(sent[0]!.body, /Tilin Miika/);
+    assert.equal(sent[0]!.ttl, 24 * 3600);
+    await db.datahubAccount.deleteMany();
+  });
+
   test("quiet hours, gone endpoints, retries and stale events", async () => {
     await prefer("owner", "SHELLY_RUN_STARTED", "device:heater-1");
     await prefer("viewer", "SHELLY_RUN_STARTED", "device:heater-1");

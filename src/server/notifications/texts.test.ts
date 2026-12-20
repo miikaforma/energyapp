@@ -42,6 +42,12 @@ describe("notification texts", () => {
     const login = buildMessage(event("DATAHUB_LOGIN_REQUIRED", {}, { deviceId: null }), "Miika");
     assert.equal(login.url, "/settings/admin");
     assert.match(login.body, /Tilin Miika kirjautuminen on vanhentunut/);
+    const reminder = buildMessage(
+      { ...event("DATAHUB_LOGIN_REQUIRED", { reminder: true, since: "2026-12-17T20:00:00Z" }, { deviceId: null }) },
+      "Miika",
+    );
+    assert.match(reminder.title, /^Muistutus/);
+    assert.match(reminder.body, /Tilin Miika kirjautuminen on ollut vanhentuneena 2 vrk/);
   });
 
   test("durations", () => {

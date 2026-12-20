@@ -144,13 +144,20 @@ export const buildMessage = (event: EventFacts, targetName: string): PushMessage
         tag: base.tag ?? `spot-prices-${day}`,
       };
     }
-    case "DATAHUB_LOGIN_REQUIRED":
+    case "DATAHUB_LOGIN_REQUIRED": {
+      const since = date(d.since);
+      const days = since ? Math.floor((event.occurredAt.getTime() - since.getTime()) / 86_400_000) : 0;
       return {
         ...base,
-        title: "Datahub-tili vaatii kirjautumisen",
-        body: `Tilin ${targetName} kirjautuminen on vanhentunut. Aja InitialLogin ja vaihda loggerin cookies.txt.`,
+        title: d.reminder === true ? "Muistutus: Datahub-tili vaatii kirjautumisen" : "Datahub-tili vaatii kirjautumisen",
+        body:
+          (d.reminder === true && days >= 1
+            ? `Tilin ${targetName} kirjautuminen on ollut vanhentuneena ${days} vrk. `
+            : `Tilin ${targetName} kirjautuminen on vanhentunut. `) +
+          "Aja InitialLogin ja vaihda loggerin cookies.txt.",
         url: "/settings/admin",
       };
+    }
   }
 };
 

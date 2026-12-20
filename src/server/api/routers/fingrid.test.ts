@@ -12,6 +12,7 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
   const { setKeycloakStatusSourceForTests } = await import("@energyapp/server/userStatus");
   const { refreshContinuousAggregates } = await import("@energyapp/server/integration/datahub");
   const { syncDatahub } = await import("@energyapp/server/datahubSync");
+  const { remindDatahubLogins } = await import("@energyapp/server/datahubUpdate");
   const dayjs = (await import("dayjs")).default;
 
   // Fake FingridDatahubLogger instances: /ok answers 200, /expired 401 (login required).
@@ -65,7 +66,7 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
   beforeEach(async () => {
     await db.$executeRawUnsafe(
       `TRUNCATE "resourceGrant", "householdMember", "contracts", electricity_observations, energies, "meteringPoint",
-        "datahubAccount", "householdDatahubSync", "serviceAccess", "household", "session", "account", "user" RESTART IDENTITY CASCADE`,
+        "datahubAccount", "householdDatahubSync", "notificationEvent", "serviceAccess", "household", "session", "account", "user" RESTART IDENTITY CASCADE`,
     );
     requests.length = 0;
     setKeycloakStatusSourceForTests(async () => ({ state: "unknown" }));
@@ -208,10 +209,24 @@ describe("Datahub update and metered data routers", { skip: url ? false : "TEST_
     await call("owner").fingrid.updateDatahub({ timePeriod: "PT1H" as never, ...range });
     assert.deepEqual((await db.datahubAccount.findUniqueOrThrow({ where: { id: account.id } })).loginRequiredAt, failedAt);
 
-    // cookies.txt replaced: the next fetch clears it.
+    // The admins hear of it once (#52), tagged per account.
+    const notices = () => db.notificationEvent.findMany({ where: { type: "DATAHUB_LOGIN_REQUIRED" }, orderBy: { id: "asc" } });
+    assert.deepEqual((await notices()).map((e) => [e.datahubAccountId, e.tag, (e.data as { reminder: boolean }).reminder]), [
+      [account.id, `datahub-login-${account.id}`, false],
+    ]);
+
+    // A reminder once a day while it still needs a login.
+    assert.equal(await remindDatahubLogins(db, new Date(failedAt.getTime() + 23 * 3600_000)), 0);
+    await remindDatahubLogins(db, new Date(failedAt.getTime() + 25 * 3600_000));
+    await remindDatahubLogins(db, new Date(failedAt.getTime() + 26 * 3600_000));
+    assert.deepEqual((await notices()).map((e) => (e.data as { reminder: boolean }).reminder), [false, true]);
+
+    // cookies.txt replaced: the next fetch clears it, and no more reminders.
     await db.datahubAccount.update({ where: { id: account.id }, data: { endpoint: `${base}/ok` } });
     await call("owner").fingrid.updateDatahub({ timePeriod: "PT1H" as never, ...range });
-    assert.equal((await db.datahubAccount.findUniqueOrThrow({ where: { id: account.id } })).loginRequiredAt, null);
+    const cleared = await db.datahubAccount.findUniqueOrThrow({ where: { id: account.id } });
+    assert.deepEqual([cleared.loginRequiredAt, cleared.loginNotifiedAt], [null, null]);
+    assert.equal(await remindDatahubLogins(db, new Date(failedAt.getTime() + 72 * 3600_000)), 0);
   });
 
   test("the background sync runs due households point by point and records their status", async () => {

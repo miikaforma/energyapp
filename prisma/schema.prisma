@@ -469,6 +469,8 @@ model datahubAccount {
   endpoint       String
   /// Set when the logger answers 401 (a new InitialLogin is needed); cleared on the next success (#51).
   loginRequiredAt DateTime?
+  /// When the admins were last notified about the login (#52); daily reminders follow.
+  loginNotifiedAt DateTime?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   meteringPoints meteringPoint[]

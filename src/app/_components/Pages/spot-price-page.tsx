@@ -1,46 +1,31 @@
 "use client";
 
-import { api } from "@energyapp/trpc/react";
-import {
-  Button,
-  Col,
-  Row,
-  Space,
-  Table,
-} from "antd";
-const { Column } = Table;
-import {
-  CaretRightFilled,
-} from "@ant-design/icons";
+import { Button } from "antd";
+import { RedoOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
 import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
+import "dayjs/locale/fi";
 import { TimePeriod } from "@energyapp/shared/enums";
-import { type ISpotPrice } from "@energyapp/shared/interfaces";
-import {
-  dateToSpotTimeString,
-  isCurrentDay,
-  isCurrentHour,
-  isCurrentMonth,
-  isCurrentPT15M,
-  isCurrentYear,
-} from "@energyapp/utils/timeHelpers";
 import { YearDatePicker } from "@energyapp/app/_components/FormItems/antd-year-datepicker";
 import { MonthDatePicker } from "@energyapp/app/_components/FormItems/antd-month-datepicker";
+import { YearRangeDatePicker } from "@energyapp/app/_components/FormItems/antd-year-range-datepicker";
 import { useSession } from "next-auth/react";
-import { useSettingsStore } from "@energyapp/app/_stores/settings/settings";
 import useGetSpotPrices from "@energyapp/app/_hooks/queries/useGetSpotPrices";
 import useUpdateSpotPrices from "@energyapp/app/_hooks/mutations/useUpdateSpotPrices";
-import { ElectricitySpotPrice } from "@energyapp/app/_components/ColumnRenders/SpotPrice/electricity-spot-price";
-import SpotPriceSummary from "@energyapp/app/_components/Descriptions/spotprice-summary";
-import SpotPricesChart from "@energyapp/app/_components/Charts/spot-prices-chart";
-import { YearRangeDatePicker } from "@energyapp/app/_components/FormItems/antd-year-range-datepicker";
 import useGetSpotPriceRange from "@energyapp/app/_hooks/queries/useGetSpotPriceRange";
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams } from "next/navigation";
 import SpotPriceDayPage from "./spot-price-day-page";
+import {
+  PeriodBars,
+  PeriodList,
+  PeriodSummary,
+  type PeriodKind,
+  type PeriodPrice,
+} from "@energyapp/app/_components/SpotPrice/period-view";
 
 dayjs.extend(isSameOrAfter);
 dayjs.extend(isSameOrBefore);
@@ -130,270 +115,90 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
 }
 
 function PeriodSpotPricePage({ timePeriod }: SpotPricePageProps) {
-  const searchParams = useSearchParams()
-  const dateQuery = searchParams.get('date')
-
+  const kind = timePeriod as PeriodKind;
+  const dateQuery = useSearchParams().get("date");
   const { data: session } = useSession();
   const [startDate, setStartDate] = useState(getDefaultStartDate(timePeriod, dateQuery ? dayjs(dateQuery) : undefined));
   const [endDate, setEndDate] = useState(getDefaultEndDate(timePeriod, dateQuery ? dayjs(dateQuery) : undefined));
-  const utils = api.useUtils();
-  const settingsStore = useSettingsStore();
-  const settings = settingsStore.settings;
+  const now = useMemo(() => dayjs(), [startDate, endDate]);
 
-  // Get the current hour
-  const [currentHour, setCurrentHour] = useState(new Date().getHours());
+  const { data: spotPriceRange } = useGetSpotPriceRange({ timePeriod });
+  const { data: spotResponse, isLoading } = useGetSpotPrices({ timePeriod, startTime: startDate, endTime: endDate });
+  const { mutate: updateSpotPrices, isLoading: isUpdating } = useUpdateSpotPrices();
 
-  // Get spot price range
-  const { data: spotPriceRange } = useGetSpotPriceRange({
-    timePeriod: timePeriod,
-  });
-
-  // Get spot prices
-  const { data: spotResponse, prefetch: prefetchSpotPrices } = useGetSpotPrices(
-    {
-      timePeriod: timePeriod,
-      startTime: startDate,
-      endTime: endDate,
-    },
+  const prices: PeriodPrice[] = useMemo(
+    () =>
+      (spotResponse?.prices ?? [])
+        .filter((p) => p.time)
+        .map((p) => ({ time: dayjs(p.time), withTax: p.price_with_tax, noTax: p.price }))
+        // Nord Pool also publishes the first hour after tomorrow; one hour isn't a day's average.
+        .filter((p) => timePeriod !== TimePeriod.P1D || !p.time.isAfter(now.add(1, "day").endOf("day"))),
+    [spotResponse, timePeriod, now],
   );
-  const spotPrices = spotResponse?.prices ?? [];
 
-  // Update spot prices
-  const { mutate: updateSpotPrices, isLoading: isUpdating } =
-    useUpdateSpotPrices();
-
-  // Prefetch spot prices when date changes
-  useEffect(() => {
-    prefetchSpotPrices({
-      utils,
-      settings,
-      timePeriod: timePeriod,
-      startTime: startDate,
-      endTime: endDate,
-    });
-  }, [startDate, endDate]);
-
-  // Prefetch spot prices when date changes
-  useEffect(() => {
-    // Call the function to refresh the data immediately when the component mounts
-    prefetchSpotPrices({
-      utils,
-      settings,
-      timePeriod: timePeriod,
-      startTime: startDate,
-      endTime: endDate,
-    });
-
-    // Set an interval to check every 10 seconds if the hour has changed
-    const intervalId = setInterval(() => {
-      console.log("Checking if the hour has changed");
-      const newHour = new Date().getHours();
-      if (newHour !== currentHour) {
-        // If the hour has changed, update the state and refresh the data
-        setCurrentHour(newHour);
-        prefetchSpotPrices({
-          utils,
-          settings,
-          timePeriod: timePeriod,
-          startTime: startDate,
-          endTime: endDate,
-        });
-
-        // If the date has changed, change to the current date
-        const currentDate = dayjs();
-        if (!currentDate.isSame(startDate, "day")) {
-          // If the day has changed, update the selected date
-          onDateChange(currentDate);
-        }
-      }
-    }, 10 * 1000); // 10 * 1000 ms = 10 seconds
-
-    // Clear the interval when the component unmounts
-    return () => clearInterval(intervalId);
-  }, [currentHour, startDate, endDate]);
-
-  // When date is changed from the date picker
-  const onDateChange = (
-    date: string | number | dayjs.Dayjs | Date | null | undefined,
-  ) => {
-    let startDate = dayjs(date);
-    let endDate = dayjs(date);
-    switch (timePeriod) {
-      case TimePeriod.P1D: {
-        startDate = startDate.startOf("month");
-        endDate = endDate.endOf("month");
-        break;
-      }
-      case TimePeriod.P1M: {
-        startDate = startDate.startOf("year");
-        endDate = endDate.endOf("year");
-        break;
-      }
-    }
-
-    setStartDate(startDate.hour(0).minute(0).second(0).millisecond(0));
-    setEndDate(endDate.hour(23).minute(59).second(59).millisecond(999));
+  const onDateChange = (date: string | number | Dayjs | Date | null | undefined) => {
+    const unit = timePeriod === TimePeriod.P1D ? "month" : "year";
+    setStartDate(dayjs(date).startOf(unit));
+    setEndDate(dayjs(date).endOf(unit));
   };
-
 
   const onDateRangeChange = (start: Dayjs, end: Dayjs) => {
-    setStartDate(
-      dayjs(start).startOf("year").hour(0).minute(0).second(0).millisecond(0),
-    );
-    setEndDate(
-      dayjs(end).endOf("year").hour(23).minute(59).second(59).millisecond(999),
-    );
+    setStartDate(dayjs(start).startOf("year"));
+    setEndDate(dayjs(end).endOf("year"));
   };
 
-  // Execute update spot prices
-  const executeUpdateSpotPrices = () => {
-    updateSpotPrices({
-      startTime: startDate,
-      endTime: endDate,
-      timePeriod: timePeriod,
-    });
-  };
+  const title =
+    timePeriod === TimePeriod.P1D
+      ? (s => s.charAt(0).toUpperCase() + s.slice(1))(startDate.locale("fi").format("MMMM YYYY"))
+      : timePeriod === TimePeriod.P1M
+        ? startDate.format("YYYY")
+        : `${startDate.format("YYYY")}–${endDate.format("YYYY")}`;
 
-
-  const filters = () => {
+  const picker = () => {
     switch (timePeriod) {
       case TimePeriod.P1D:
-        return (
-          <Row style={{ paddingBottom: 8 }}>
-            <Col flex="auto">
-              <MonthDatePicker
-                value={startDate}
-                onChange={onDateChange}
-                minDate={spotPriceRange?.min}
-              ></MonthDatePicker>
-            </Col>
-          </Row>
-        );
+        return <MonthDatePicker value={startDate} onChange={onDateChange} minDate={spotPriceRange?.min} />;
       case TimePeriod.P1M:
+        return <YearDatePicker value={startDate} onChange={onDateChange} minDate={spotPriceRange?.min} />;
+      default:
         return (
-          <Row style={{ paddingBottom: 8 }}>
-            <Col flex="auto">
-              <YearDatePicker
-                value={startDate}
-                onChange={onDateChange}
-                minDate={spotPriceRange?.min}
-              ></YearDatePicker>
-            </Col>
-          </Row>
+          <YearRangeDatePicker
+            startYear={startDate}
+            endYear={endDate}
+            onChange={onDateRangeChange}
+            minDate={spotPriceRange?.min}
+          />
         );
-      case TimePeriod.P1Y:
-        return (
-          <Row style={{ paddingBottom: 8 }}>
-            <Col flex="auto">
-              <YearRangeDatePicker
-                startYear={startDate}
-                endYear={endDate}
-                onChange={onDateRangeChange}
-                minDate={spotPriceRange?.min}
-              />
-            </Col>
-          </Row>
-        );
-      default:
-        return <></>;
-    }
-  };
-
-  const isCurrentTimePeriod = (
-    time: string | number | Date | Dayjs | undefined,
-  ) => {
-    switch (timePeriod) {
-      case TimePeriod.PT15M:
-        return isCurrentPT15M(time);
-      case TimePeriod.PT1H:
-        return isCurrentHour(time);
-      case TimePeriod.P1D:
-        return isCurrentDay(time);
-      case TimePeriod.P1M:
-        return isCurrentMonth(time);
-      case TimePeriod.P1Y:
-        return isCurrentYear(time);
-      default:
-        return false;
-    }
-  };
-
-  const electricityPriceTitle = () => {
-    switch (timePeriod) {
-      case TimePeriod.PT15M:
-      case TimePeriod.PT1H:
-        return "Spot-hinta";
-      case TimePeriod.P1D:
-        return "Päivän keskihinta";
-      case TimePeriod.P1M:
-        return "Kuukauden keskihinta";
-      case TimePeriod.P1Y:
-        return "Vuoden keskihinta";
-      default:
-        return false;
     }
   };
 
   return (
-    <Space
-      orientation="vertical"
-      className="text-center"
-      style={{ width: "calc(100vw - 32px)" }}
-    >
-      {filters()}
-      <SpotPriceSummary spotResponse={spotResponse} settings={settings} />
-      <SpotPricesChart
-        spotPriceResponse={spotResponse}
-        startDate={startDate}
-        endDate={endDate}
-        settings={settings}
-      />
-      <Table
-        rowClassName={(record, _index) =>
-          isCurrentTimePeriod(record.time) ? "table-row-current" : ""
-        }
-        rowKey={"time"}
-        size={"small"}
-        dataSource={spotPrices}
-        pagination={false}
-      >
-        <Column
-          title=""
-          dataIndex="time"
-          key="current"
-          width={30}
-          render={(data: string | number | Date) => (
-            <>{isCurrentTimePeriod(data) && <CaretRightFilled />}</>
-          )}
-        />
-        <Column
-          title="Aika"
-          dataIndex="time"
-          key="time"
-          render={(data: Dayjs) => dateToSpotTimeString(data, timePeriod)}
-        />
-        <Column
-          title={electricityPriceTitle()}
-          dataIndex="price"
-          key="electricity_price"
-          render={(_data: number, row: ISpotPrice) =>
-            ElectricitySpotPrice({ spotPrice: row })
-          }
-        />
-      </Table>
-      {session && (
-        <Row>
-          {
-            <Col xs={24} style={{ textAlign: "right" }}>
-              {
-                <Button loading={isUpdating} onClick={executeUpdateSpotPrices}>
-                  Hae hinnat uudelleen
-                </Button>
-              }
-            </Col>
-          }
-        </Row>
+    <div className="mx-auto flex flex-col gap-4 pb-8 text-white" style={{ width: "calc(100vw - 32px)", maxWidth: 896 }}>
+      <div className="flex justify-center">{picker()}</div>
+      {isLoading ? (
+        <div className="py-8 text-center text-gray-400">Ladataan…</div>
+      ) : prices.length === 0 ? (
+        <div className="py-8 text-center text-gray-400">Valitulle aikavälille ei löytynyt hintoja.</div>
+      ) : (
+        <>
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <PeriodSummary prices={prices} kind={kind} title={title} now={now} />
+            <PeriodBars prices={prices} kind={kind} now={now} />
+          </div>
+          <PeriodList prices={prices} kind={kind} now={now} />
+        </>
       )}
-    </Space>
+      {session && (
+        <div className="flex justify-end">
+          <Button
+            loading={isUpdating}
+            icon={!isUpdating && <RedoOutlined />}
+            onClick={() => updateSpotPrices({ startTime: startDate, endTime: endDate, timePeriod })}
+          >
+            Hae hinnat uudelleen
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

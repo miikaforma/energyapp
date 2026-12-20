@@ -170,20 +170,23 @@ export const startNotificationSender = (db: PrismaClient) => {
 
   const listen = async () => {
     const client = new Client({ connectionString: env.DATABASE_URL });
-    client.on("notification", () => void run());
-    client.on("error", (error) => {
-      warn(`Notification listener lost its connection: ${String(error)}`);
+    let retrying = false;
+    const retry = (message: string) => {
+      if (retrying) return; // a failed connect can both reject and emit "error"
+      retrying = true;
+      warn(`${message}; retrying in 10 s`);
+      client.removeAllListeners();
       void client.end().catch(() => undefined);
       setTimeout(() => void listen(), 10_000);
-    });
+    };
+    client.on("notification", () => void run());
+    client.on("error", (error) => retry(`Notification listener lost its connection: ${String(error)}`));
     try {
       await client.connect();
       await client.query("LISTEN notification_event");
       void run();
     } catch (error) {
-      warn(`Notification listener could not connect: ${String(error)}`);
-      void client.end().catch(() => undefined);
-      setTimeout(() => void listen(), 10_000);
+      retry(`Notification listener could not connect: ${String(error)}`);
     }
   };
 

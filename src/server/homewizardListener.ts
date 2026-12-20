@@ -9,21 +9,38 @@ export const notificationEmitter = new EventEmitter();
 if (!globalThis.__homewizardListenerStarted) {
   globalThis.__homewizardListenerStarted = true;
 
-  const pgClient = new Client({
-    connectionString: process.env.DATABASE_URL ?? env.DATABASE_URL,
-  });
-
-  pgClient.connect().then(() => {
-    pgClient.query("LISTEN homewizard_measurements_insert");
+  // Reconnects after a lost connection or a failed connect (e.g. the database is
+  // full), instead of crashing the WebSocket process.
+  const listen = async () => {
+    const pgClient = new Client({
+      connectionString: process.env.DATABASE_URL ?? env.DATABASE_URL,
+    });
+    let retrying = false;
+    const retry = (error: unknown) => {
+      if (retrying) return; // a failed connect can both reject and emit "error"
+      retrying = true;
+      console.warn(`HomeWizard listener: ${String(error)}; retrying in 10 s`);
+      pgClient.removeAllListeners();
+      void pgClient.end().catch(() => undefined);
+      setTimeout(() => void listen(), 10_000);
+    };
+    pgClient.on("error", retry);
     pgClient.on("notification", (msg) => {
       if (msg.channel === "homewizard_measurements_insert" && msg.payload) {
         try {
-          const data = JSON.parse(msg.payload);
+          const data = JSON.parse(msg.payload) as unknown;
           notificationEmitter.emit("homewizard_measurements_insert", data);
-        } catch (e) {
-          // Optionally log error
+        } catch {
+          // Ignore a malformed payload.
         }
       }
     });
-  });
+    try {
+      await pgClient.connect();
+      await pgClient.query("LISTEN homewizard_measurements_insert");
+    } catch (error) {
+      retry(error);
+    }
+  };
+  void listen();
 }

@@ -1,95 +1,45 @@
 "use client";
 
-import {
-  FingridEvents,
-  FingridHourEnergyEvents,
-  FingridRealTimeEvents,
-} from "@energyapp/shared/constants";
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc";
-import timezone from "dayjs/plugin/timezone";
-import FingridProductionData from "@energyapp/app/_components/Charts/fingrid-current-production";
-import FingridWindForecast from "@energyapp/app/_components/Charts/fingrid-wind-forecast";
-import FingridConsumptionForecast from "@energyapp/app/_components/Charts/fingrid-consumption-forecast";
-import FingridSummary from "../../_components/Descriptions/fingrid-summary";
 import useGetLatest from "@energyapp/app/_hooks/queries/fingrid/useGetLatest";
 import useGetDataset from "@energyapp/app/_hooks/queries/fingrid/useGetDataset";
-import { Space } from "antd";
+import { FingridNowCard, FingridProductionMix } from "@energyapp/app/_components/Descriptions/fingrid-now";
+import { FingridForecastChart, FingridForecastNotes } from "@energyapp/app/_components/Charts/fingrid-forecast";
+import {
+  FORECAST_DATASETS,
+  LATEST_DATASETS,
+  fingridNow,
+  forecastHours,
+} from "@energyapp/utils/fingridOverview";
 
-dayjs.extend(utc);
-dayjs.extend(timezone);
+export default function FingridStatistics() {
+  const { data: latest } = useGetLatest({ datasetIds: LATEST_DATASETS });
+  const { data: series } = useGetDataset({ datasetIds: FORECAST_DATASETS, startTime: dayjs().startOf("hour") });
 
-export default function Statistics() {
-  const startTime = dayjs().subtract(1, "day").startOf("day");
+  if (!latest || !series) return <p>Ladataan...</p>;
 
-  const { data: historyAndForecast } = useGetDataset({
-    datasetIds: [
-      FingridHourEnergyEvents.WindProduction,
-      FingridEvents.OnceInHour_Wind,
-      FingridEvents.OnceInDay_Wind,
-      FingridHourEnergyEvents.ConsumptionForecast_Updating,
-      FingridHourEnergyEvents.ProductionForecast_Updating,
-    ],
-    startTime,
-  });
-
-  const windProduction = historyAndForecast?.filter(
-    (x) => x.dataset_id === FingridHourEnergyEvents.WindProduction
-  );
-  const onceInHourWind = historyAndForecast?.filter(
-    (x) => x.dataset_id === FingridEvents.OnceInHour_Wind
-  );
-  const onceInDayWind = historyAndForecast?.filter(
-    (x) => x.dataset_id === FingridEvents.OnceInDay_Wind
-  );
-
-  // Consumption and production forecast
-  const updatingConsumptionForecast = historyAndForecast?.filter(
-    (x) => x.dataset_id === FingridHourEnergyEvents.ConsumptionForecast_Updating
-  );
-  const updatingProductionForecast = historyAndForecast?.filter(
-    (x) => x.dataset_id === FingridHourEnergyEvents.ProductionForecast_Updating
-  );
-
-  const { data: latestData } = useGetLatest({
-    datasetIds: [
-      FingridRealTimeEvents.Nuclear,
-      FingridRealTimeEvents.Wind,
-      FingridRealTimeEvents.Water,
-      FingridRealTimeEvents.Industrial,
-      FingridRealTimeEvents.DistrictHeating,
-      FingridRealTimeEvents.Condensation,
-      FingridRealTimeEvents.Other,
-    ],
-  });
-  const { data: latestTotals } = useGetLatest({
-    datasetIds: [
-      FingridRealTimeEvents.AllProduction,
-      FingridRealTimeEvents.AllConsumption,
-    ],
-  });
+  const now = fingridNow(latest);
+  const hours = forecastHours(series, dayjs());
 
   return (
-    <Space
-      orientation="vertical"
-      className="text-center"
-      style={{ width: "calc(100vw - 32px)" }}
-    >
-      <FingridSummary latestTotals={latestTotals} />
-      <FingridProductionData data={latestData} />
-      <FingridWindForecast
-        produced={windProduction}
-        hourlyForecast={onceInHourWind}
-        dailyForecast={onceInDayWind}
-      />
-      <FingridConsumptionForecast
-        hourEnergyConsumptionForecast={updatingConsumptionForecast}
-        hourEnergyProductionForecast={updatingProductionForecast}
-      />
-      <hr />
-      <a href="https://www.fingrid.fi/online" rel="noopener noreferrer">
+    <div className="flex flex-col gap-4 pb-8" style={{ width: "calc(100vw - 32px)", maxWidth: 1024 }}>
+      {now ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          <FingridNowCard now={now} />
+          <FingridProductionMix now={now} />
+        </div>
+      ) : (
+        <p className="text-gray-400">Fingridin reaaliaikaisia tietoja ei ole saatavilla.</p>
+      )}
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="md:col-span-2">
+          <FingridForecastChart hours={hours} />
+        </div>
+        <FingridForecastNotes hours={hours} now={now} />
+      </div>
+      <a className="text-sm text-gray-400 underline" href="https://www.fingrid.fi/online" rel="noopener noreferrer">
         Sähköjärjestelmän tila (Fingrid)
       </a>
-    </Space>
+    </div>
   );
 }

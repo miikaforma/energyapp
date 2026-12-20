@@ -20,7 +20,7 @@ npx prisma migrate deploy
 After about 15 minutes, both views should have rows:
 
 ```powershell
-"SELECT j.hypertable_name, s.last_run_status, s.last_run_duration FROM timescaledb_information.jobs j JOIN timescaledb_information.job_stats s USING (job_id) WHERE j.hypertable_name IN ('shelly_data_pt1h', 'shelly_consumption_pt1h');" | npx prisma db execute --stdin
+"SELECT c.view_name, s.last_run_status, s.last_run_duration, s.next_start FROM timescaledb_information.continuous_aggregates c JOIN timescaledb_information.jobs j ON j.hypertable_schema = c.materialization_hypertable_schema AND j.hypertable_name = c.materialization_hypertable_name JOIN timescaledb_information.job_stats s ON s.job_id = j.job_id WHERE c.view_name IN ('shelly_data_pt1h', 'shelly_consumption_pt1h');" | npx prisma db execute --stdin
 ```
 
 `prisma db execute` doesn't print rows; run the same query in HeidiSQL to see them. `last_run_status` should be `Success` for both. Then open a Shelly device page on the year view: it should load in well under a second.

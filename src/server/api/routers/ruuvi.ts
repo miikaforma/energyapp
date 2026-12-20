@@ -53,19 +53,24 @@ export const ruuviRouter = createTRPCRouter({
       return [];
     }
 
-    const latestData = await ctx.db.$queryRaw<ruuvi_measurements[]>`
+    // The latest reading per sensor. Planning over every chunk of the
+    // hypertable (over a thousand) took ~0.5–1 s, so look at the last week
+    // first and only search all history for sensors with nothing newer.
+    const latest = (macs: string[], recentOnly: boolean) => ctx.db.$queryRaw<ruuvi_measurements[]>`
       SELECT rm.*
-      FROM (VALUES ${Prisma.join(
-      devices.map((device) => Prisma.sql`(${device.accessId})`),
-    )}) AS macs(mac)
+      FROM (VALUES ${Prisma.join(macs.map((mac) => Prisma.sql`(${mac})`))}) AS macs(mac)
       CROSS JOIN LATERAL (
         SELECT *
         FROM ruuvi_measurements
         WHERE mac = macs.mac
+          ${recentOnly ? Prisma.sql`AND "time" > now() - INTERVAL '7 days'` : Prisma.empty}
         ORDER BY "time" DESC
         LIMIT 1
       ) rm
     `;
+    const latestData = await latest(devices.map((device) => device.accessId), true);
+    const missing = devices.map((device) => device.accessId).filter((mac) => !latestData.some((data) => data.mac === mac));
+    if (missing.length > 0) latestData.push(...(await latest(missing, false)));
 
     const devicesWithLatestData = devices.map((device) => {
       const latest = latestData.find(

@@ -39,13 +39,13 @@ energyapp:
 - New `VAPID_SUBJECT`: a contact for the push services, `mailto:you@example.com` or the app's `https://` address. Without it the default `mailto:admin@localhost` is used, which Apple's push service may refuse.
 - `NOTIFICATIONS` is on by default; `NOTIFICATIONS=off` stops the sender (e.g. in a second environment that shares the database).
 
-ShellyLogger (#55), new image from its branch `feature/notification-events`:
+ShellyLogger (#55), new image from `main`:
 
 - `EnergyApp__Enabled=true`: groups, device settings and notification events come from energyapp's tables. Without it the logger records device runs only and writes no events.
 - Remove `PushNotifications__*` (VAPID keys, dispatch interval), `ShellyState__ConsumptionStopThresholdWatts` and `ShellyState__ConsumptionRequiredSamples`: no longer used. A device now consumes from the first reading at or above its threshold.
 - `ShellyState__ConsumptionStartThresholdWatts` is the threshold for devices without their own setting (default 10 W). `ShellyState__RunMergeSeconds` (default 120): a run that starts again this soon continues the same run.
 
-DayAheadPrices (#57), new image from its branch `feature/notification-events`:
+DayAheadPrices (#57), new image from `main`:
 
 - `EnergyApp__Enabled=true`: it writes a "prices published" event instead of sending the push itself.
 - Remove `PushNotification__*` (Enabled, Subject, PublicKey, PrivateKey): no longer used.

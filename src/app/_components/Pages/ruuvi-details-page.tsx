@@ -1,216 +1,136 @@
 "use client";
 
-// import { Dropdown } from "antd";
-// import MoreVertIcon from '@mui/icons-material/MoreVert';
-// import IconButton from '@mui/material/IconButton';
-import RuuviImageUpload from "../RuuviImageUpload";
-import {
-  Col,
-  Row,
-  Space,
-} from "antd";
+import { useMemo, useRef } from "react";
 import dayjs, { type Dayjs } from "dayjs";
-import { useRef, useState } from "react";
-import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
-import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
-import { TimePeriod } from "@energyapp/shared/enums";
-import { useSession } from "next-auth/react";
 import { useParams, useRouter } from "next/navigation";
-import useGetRuuviRange from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviRange";
+import { Avatar, ButtonBase } from "@mui/material";
+import { CalendarOutlined, DashboardOutlined, LineChartOutlined } from "@ant-design/icons";
+import { TimePeriod } from "@energyapp/shared/enums";
 import useGetRuuviDetails from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviDetails";
-import { Avatar, ButtonBase, Fab, Typography } from "@mui/material";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import { DayRangeDatePicker } from "../FormItems/antd-day-range-datepicker";
-import PeriodBar, { PERIOD } from "../Navigation/period-bar";
-import RuuviChart from "../Charts/ruuvi-chart";
-import { getPictureUrl, transformRuuviDataToChartResponse } from "@energyapp/utils/ruuviHelpers";
 import useGetRuuviDevice from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviDevice";
-// import RuuviSummary from "../Descriptions/ruuvi-summary";
+import useGetRuuviDevicesWithInfo from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviDevicesWithInfo";
+import { useRuuviViewStore, type RuuviView } from "@energyapp/app/_stores/ruuvi/ruuviView";
+import { getPictureUrl } from "@energyapp/utils/ruuviHelpers";
+import {
+  measuredMetrics,
+  RUUVI_STALE_MINUTES,
+  toRuuviLatest,
+  toRuuviSeries,
+  type RuuviLatest,
+} from "@energyapp/utils/ruuviSeries";
+import RuuviImageUpload from "../RuuviImageUpload";
+import PeriodBar from "../Navigation/period-bar";
+import { ChartsView, DailyView, DashboardView } from "../Ruuvi/device-views";
 
-dayjs.extend(isSameOrAfter);
-dayjs.extend(isSameOrBefore);
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-type RuuviDetailsPageProps = {
-  timePeriod: TimePeriod;
+const RANGES = [
+  { hours: 24, label: "24 h" },
+  { hours: 72, label: "3 vrk" },
+  { hours: 168, label: "7 vrk" },
+  { hours: 336, label: "14 vrk" },
+];
+
+/** The daily view always shows two weeks. */
+const DAILY_HOURS = 336;
+
+const ago = (time?: Dayjs) => {
+  if (!time) return "ei tietoa";
+  const minutes = dayjs().diff(time, "minute");
+  if (minutes < 2) return "juuri nyt";
+  if (minutes < 60) return `${minutes} min sitten`;
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min sitten`;
+  return time.tz("Europe/Helsinki").format("D.M. HH:mm");
 };
 
-const getDefaultStartDate = () => {
-  return dayjs().add(-1, "day").hour(0).minute(0).second(0).millisecond(0);
-};
-
-const getDefaultEndDate = () => {
-  return undefined;//dayjs().hour(23).minute(59).second(59).millisecond(999);
-};
-
-export default function RuuviDetailsPage({
-  timePeriod,
-}: RuuviDetailsPageProps) {
-  const params = useParams();
-  const deviceId = params.deviceId;
-  const ruuviId = deviceId?.toString();
-
+function Header({ deviceId, name, picture, latest }: { deviceId: string; name?: string | null; picture?: string; latest: RuuviLatest }) {
   const router = useRouter();
-
-  const { data: session } = useSession();
-  const [startDate, setStartDate] = useState(getDefaultStartDate());
-  const [endDate, setEndDate] = useState<Dayjs | undefined>(getDefaultEndDate());
   const inputRef = useRef<HTMLInputElement>(null);
+  const stale = latest.time ? dayjs().diff(latest.time, "minute") > RUUVI_STALE_MINUTES : true;
+  return (
+    <div className="flex items-center gap-3 text-left">
+      <button
+        onClick={() => router.push("/statistics/ruuvi")}
+        className="rounded-full px-2 py-1 text-xl text-gray-300 hover:bg-white/10"
+        aria-label="Takaisin laitevalintaan"
+      >
+        ←
+      </button>
+      <RuuviImageUpload deviceId={deviceId} inputRef={inputRef} />
+      <ButtonBase
+        aria-label="Vaihda kuva"
+        title="Vaihda kuva"
+        sx={{ borderRadius: "50%" }}
+        onClick={() => inputRef.current?.click()}
+      >
+        <Avatar src={picture} alt={name ?? ""} sx={{ width: 56, height: 56 }} />
+      </ButtonBase>
+      <div className="min-w-0">
+        <div className="truncate text-xl font-semibold">{name ?? "Ruuvi"}</div>
+        <div className={`flex flex-wrap items-center gap-x-1.5 text-xs ${stale ? "text-amber-300" : "text-gray-400"}`}>
+          <span className={`h-2 w-2 rounded-full ${stale ? "bg-amber-400" : "bg-emerald-400"}`} />
+          Päivitetty {ago(latest.time)}
+          {latest.battery != null && <span className="text-gray-500">· paristo {latest.battery.toFixed(2)} V</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
-  // Get ruuvi range
-  const { data: ruuviRange } = useGetRuuviRange({
-    timePeriod: timePeriod,
+export default function RuuviDetailsPage() {
+  const deviceId = useParams().deviceId?.toString() ?? "";
+  const { view, hours, setView, setHours } = useRuuviViewStore();
+  const rangeHours = view === "daily" ? DAILY_HOURS : hours;
+  // Rounded to the minute so the query key stays stable between renders.
+  const startTime = useMemo(() => dayjs().subtract(rangeHours, "hour").startOf("minute"), [rangeHours]);
+
+  const { data: device } = useGetRuuviDevice({ id: deviceId });
+  const { data: devices } = useGetRuuviDevicesWithInfo({ enabled: true });
+  const { data: rows, isLoading } = useGetRuuviDetails({
+    timePeriod: rangeHours <= 24 ? TimePeriod.PT5M : TimePeriod.PT15M,
+    startTime,
+    id: deviceId,
   });
 
-  // Get ruuvi device
-  const { data: ruuviDevice } = useGetRuuviDevice({
-    id: ruuviId ?? "",
-  });
-
-  // Get values for selected range
-  const {
-    data: ruuviDetails,
-    isLoading,
-  } = useGetRuuviDetails({
-    timePeriod: timePeriod,
-    startTime: startDate,
-    endTime: endDate,
-    id: ruuviId,
-  });
-
-  const onDateRangeChange = (start: Dayjs, end?: Dayjs | null) => {
-    setStartDate(
-      dayjs(start).startOf("day").hour(0).minute(0).second(0).millisecond(0),
-    );
-    setEndDate(
-      end ? dayjs(end).endOf("day").hour(23).minute(59).second(59).millisecond(999) : undefined,
-    );
-  };
-
-  const onRangeChange = (value: string) => {
-    router.push(`${value}`);
-  };
-
-  // const menuItems = [
-  //   {
-  //     key: "upload",
-  //     label: "Vaihda kuva",
-  //     onClick: () => {
-  //       inputRef.current?.click();
-  //     },
-  //   },
-  // ];
+  const series = useMemo(() => toRuuviSeries((rows ?? []) as unknown as Record<string, unknown>[]), [rows]);
+  const latest = toRuuviLatest(devices?.find((d) => d.accessId === deviceId)?.latestData as Record<string, unknown> | null | undefined);
+  const metrics = measuredMetrics(series, latest);
 
   return (
-    <Space
-      orientation="vertical"
-      className="text-center"
-      style={{ width: "calc(100vw - 32px)" }}
-    >
-      <RuuviImageUpload deviceId={ruuviId ?? ""} inputRef={inputRef} />
-      <PeriodBar
-        value={timePeriod}
-        onChange={onRangeChange}
-        options={[
-          { value: TimePeriod.PT15M, ...PERIOD.min15 },
-          { value: TimePeriod.PT5M, ...PERIOD.min5 },
-        ]}
-      />
-      <DayRangeDatePicker
-        startDate={startDate}
-        endDate={endDate}
-        onChange={onDateRangeChange}
-        minDate={session ? ruuviRange?.min : undefined}
-        maxDate={session ? ruuviRange?.max : undefined}
-      />
-      {/* <Row style={{ paddingBottom: 8, alignItems: "center" }}>
-        <Col flex="auto">
-          <DayRangeDatePicker
-            startDate={startDate}
-            endDate={endDate}
-            onChange={onDateRangeChange}
-            minDate={session ? ruuviRange?.min : undefined}
-            maxDate={session ? ruuviRange?.max : undefined}
+    <div className="mx-auto flex flex-col gap-4 pb-24" style={{ width: "calc(100vw - 32px)", maxWidth: 1024 }}>
+      <Header deviceId={deviceId} name={device?.accessName} picture={getPictureUrl(device?.customData)} latest={latest} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PeriodBar
+          value={view}
+          onChange={(v) => setView(v as RuuviView)}
+          options={[
+            { value: "dashboard", label: "Mittaritaulu", short: "Taulu", icon: <DashboardOutlined /> },
+            { value: "charts", label: "Kuvaajat", icon: <LineChartOutlined /> },
+            { value: "daily", label: "Päivittäin", short: "Päivät", icon: <CalendarOutlined /> },
+          ]}
+        />
+        {view !== "daily" && (
+          <PeriodBar
+            value={String(hours)}
+            onChange={(v) => setHours(Number(v))}
+            options={RANGES.map((r) => ({ value: String(r.hours), label: r.label }))}
           />
-        </Col>
-        <Col>
-          <Dropdown
-            menu={{ items: menuItems }}
-            trigger={["click"]}
-            placement="bottomRight"
-          >
-            <IconButton aria-label="asetukset" size="small">
-              <MoreVertIcon />
-            </IconButton>
-          </Dropdown>
-        </Col>
-      </Row> */}
-      <Fab
-        variant="extended"
-        size="small"
-        color="primary"
-        onClick={(e) => {
-          e.preventDefault();
-          router.push("/statistics/ruuvi");
-        }}
-        sx={{ position: "fixed", bottom: 69, right: 16 }}
-      >
-        <ArrowBackIcon sx={{ mr: 1 }} />
-        Takaisin laitevalintaan
-      </Fab>
-      {/* <RuuviSummary response={RuuviDetailss} /> */}
-      <Row style={{ paddingBottom: 8, alignItems: "center", justifyContent: 'start' /* justifyContent: "space-between" */ }}>
-        <Col>
-          <ButtonBase
-            component="label"
-            role={undefined}
-            tabIndex={-1} // prevent label from tab focus
-            aria-label="Ruuvi avatar"
-            sx={{
-              borderRadius: '40px',
-              '&:has(:focus-visible)': {
-                outline: '2px solid',
-                outlineOffset: '2px',
-              },
-            }}
-            onClick={() => {
-              inputRef.current?.click();
-            }}
-          >
-            <Avatar
-              alt={ruuviDevice?.accessName ?? "Ruuvi Device"}
-              src={getPictureUrl(ruuviDevice?.customData)}
-              sx={{ width: 56, height: 56 }}
-            />
-            <Typography variant="h5" sx={{ ml: 2, fontWeight: 'bold' }}>{ruuviDevice?.accessName}</Typography>
-          </ButtonBase>
-        </Col>
-        <Col>
-          {/* <Dropdown
-            menu={{ items: menuItems }}
-            trigger={["click"]}
-            placement="bottomRight"
-          >
-            <IconButton aria-label="asetukset" size="small">
-              <MoreVertIcon />
-            </IconButton>
-          </Dropdown> */}
-        </Col>
-      </Row>
-      <RuuviChart
-        ruuviResponse={transformRuuviDataToChartResponse(ruuviDetails, timePeriod)}
-        metricType="temperature"
-        startDate={startDate}
-        endDate={endDate}
-        isLoading={isLoading}
-        onDateRangeChange={(start, end) => {
-          setStartDate(start);
-          setEndDate(end);
-        }}
-      />
-    </Space>
+        )}
+      </div>
+      {isLoading ? (
+        <div className="py-10 text-center text-gray-400">Ladataan…</div>
+      ) : metrics.length === 0 ? (
+        <div className="py-10 text-center text-gray-400">Ei mittauksia valitulta ajalta.</div>
+      ) : view === "charts" ? (
+        <ChartsView series={series} latest={latest} metrics={metrics} />
+      ) : view === "daily" ? (
+        <DailyView series={series} latest={latest} metrics={metrics} />
+      ) : (
+        <DashboardView series={series} latest={latest} metrics={metrics} />
+      )}
+    </div>
   );
 }

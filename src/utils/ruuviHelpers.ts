@@ -3,7 +3,6 @@ import { formatNumberToFI } from "./numberFormat";
 import { ruuvi_measurements, ruuvi_measurements_downsampled_15min, ruuvi_measurements_downsampled_5min } from "@energyapp/generated/client";
 import { TimePeriod } from "@energyapp/shared/enums";
 import dayjs from "dayjs";
-import type { IRuuviChartResponse } from "@energyapp/app/_components/Charts/ruuvi-chart";
 import { isValueDefined } from "./valueHelpers";
 import { api } from "@energyapp/trpc/server";
 
@@ -139,32 +138,3 @@ export function isBatteryLow(voltage: number, temperature: number): boolean {
     }
 }
 
-// Transform downsampled ruuvi measurements to chart format
-export const transformRuuviDataToChartResponse = (
-  measurements: ruuvi_measurements_downsampled_15min[] | ruuvi_measurements_downsampled_5min[] | undefined,
-  timePeriod: TimePeriod,
-  deviceName?: string
-): IRuuviChartResponse | undefined => {
-  if (!measurements || measurements.length === 0) {
-    return undefined;
-  }
-
-  const mac = measurements[0]?.mac ?? '';
-
-  return {
-    timePeriod,
-    mac,
-    deviceName,
-    measurements: measurements.map((m) => ({
-      time: dayjs(m.time),
-      temperature: m.avg_temperature ?? null,
-      humidity: m.avg_humidity ?? null,
-      pressure: m.avg_pressure == null ? null : m.avg_pressure / 100, // Convert from Pa to hPa
-      movement_counter: m.max_movement_counter ?? null,
-      co2: m.avg_co2 ?? null,
-      pm2_5: m.avg_pm2_5 ?? null,
-      voc: m.avg_voc ? Math.round(m.avg_voc) : null,
-      nox: m.avg_nox ? Math.round(m.avg_nox) : null,
-    }))
-  };
-};

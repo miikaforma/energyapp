@@ -78,6 +78,13 @@ const mapIntervalToSQL = (interval: TimePeriod): string => {
   }
 };
 
+/**
+ * The consumption and average measurements of the devices per period. The
+ * 15-minute view reads the minute rows; the others read the hourly
+ * aggregates (#59) and group them into Helsinki hours, days, months or years,
+ * so a year is ~9,000 rows per device instead of ~525,000. For a group the
+ * devices' consumption is summed and their measurements averaged.
+ */
 const getAggregatedDataV3 = (
   ctx: IContext,
   startTime: Date,
@@ -87,91 +94,69 @@ const getAggregatedDataV3 = (
   viewType?: ShellyViewType,
   groupKey?: string,
 ): Promise<ShellyConsumption[]> => {
-  const sqlInterval = mapIntervalToSQL(interval);
+  const bucket = Prisma.raw(`INTERVAL '${mapIntervalToSQL(interval)}'`);
+  const devices = Prisma.join(deviceIds);
+  const isGroup = viewType === ShellyViewType.GROUP && !!groupKey;
+  // A group is one series: no device_id in the grouping.
+  const byDevice = isGroup ? Prisma.empty : Prisma.sql`device_id, `;
+  const groupBy = isGroup ? Prisma.sql`GROUP BY rounded_time` : Prisma.sql`GROUP BY device_id, rounded_time`;
+  const deviceColumn = isGroup ? Prisma.sql`${groupKey} AS device_id` : Prisma.sql`c.device_id`;
+  const join = isGroup
+    ? Prisma.sql`m.rounded_time = c.rounded_time`
+    : Prisma.sql`m.device_id = c.device_id AND m.rounded_time = c.rounded_time`;
 
-  if (viewType === ShellyViewType.GROUP && groupKey) {
-    return ctx.db.$queryRaw<ShellyConsumption[]>`
-      WITH avg_measurements AS (
-          SELECT
-              time_bucket(${Prisma.raw(
-      `'${sqlInterval}'`,
-    )}, time) AS rounded_time,
-              ROUND(AVG(apower)::NUMERIC, 1) AS avg_apower,
-              ROUND(AVG(voltage)::NUMERIC, 1) AS avg_voltage,
-              ROUND(AVG(current)::NUMERIC, 1) AS avg_current,
-              ROUND(AVG(freq)::NUMERIC, 1) AS avg_freq,
-              ROUND(AVG(temperature_c)::NUMERIC, 1) AS avg_temp_c,
-              ROUND(AVG(temperature_f)::NUMERIC, 1) AS avg_temp_f
-          FROM shelly_historical_data
-          WHERE time >= ${startTime}
-            AND time <= ${endTime}
-            AND device_id IN (${Prisma.join(deviceIds)})
-          GROUP BY rounded_time
-      ),
-      consumption_data AS (
-          SELECT
-              time_bucket(${Prisma.raw(
-      `'${sqlInterval}'`,
-    )}, time) AS rounded_time,
-              SUM(energy_mw) AS energy_mw
-          FROM shelly_historical_consumption_data
-          WHERE time >= ${startTime}
-            AND time <= ${endTime}
-            AND device_id IN (${Prisma.join(deviceIds)})
-          GROUP BY rounded_time
-      )
-      SELECT
-          c.rounded_time AS time,
-          ${Prisma.raw(`'${groupKey}'`)} AS device_id,
-          c.energy_mw AS consumption,
-          m.avg_apower,
-          m.avg_temp_c AS avg_temperature_c,
-          m.avg_temp_f AS avg_temperature_f,
-          m.avg_voltage,
-          m.avg_current,
-          m.avg_freq
-      FROM consumption_data c
-      LEFT JOIN avg_measurements m
-        ON m.rounded_time = c.rounded_time
-      ORDER BY 1 DESC, 2 ASC;
-    `;
-  }
+  const sources =
+    interval === TimePeriod.PT15M
+      ? Prisma.sql`
+          avg_measurements AS (
+              SELECT ${byDevice}
+                  time_bucket(${bucket}, time) AS rounded_time,
+                  ROUND(AVG(apower)::NUMERIC, 1) AS avg_apower,
+                  ROUND(AVG(voltage)::NUMERIC, 1) AS avg_voltage,
+                  ROUND(AVG(current)::NUMERIC, 1) AS avg_current,
+                  ROUND(AVG(freq)::NUMERIC, 1) AS avg_freq,
+                  ROUND(AVG(temperature_c)::NUMERIC, 1) AS avg_temp_c,
+                  ROUND(AVG(temperature_f)::NUMERIC, 1) AS avg_temp_f
+              FROM shelly_historical_data
+              WHERE time >= ${startTime} AND time <= ${endTime} AND device_id IN (${devices})
+              ${groupBy}
+          ),
+          consumption_data AS (
+              SELECT ${byDevice}
+                  time_bucket(${bucket}, time) AS rounded_time,
+                  SUM(energy_mw) AS energy_mw
+              FROM shelly_historical_consumption_data
+              WHERE time >= ${startTime} AND time <= ${endTime} AND device_id IN (${devices})
+              ${groupBy}
+          )`
+      : Prisma.sql`
+          avg_measurements AS (
+              SELECT ${byDevice}
+                  time_bucket(${bucket}, bucket, 'Europe/Helsinki') AS rounded_time,
+                  ROUND((SUM(avg_apower * samples) / NULLIF(SUM(samples), 0))::NUMERIC, 1) AS avg_apower,
+                  ROUND((SUM(avg_voltage * samples) / NULLIF(SUM(samples), 0))::NUMERIC, 1) AS avg_voltage,
+                  ROUND((SUM(avg_current * samples) / NULLIF(SUM(samples), 0))::NUMERIC, 1) AS avg_current,
+                  ROUND((SUM(avg_freq * samples) / NULLIF(SUM(samples), 0))::NUMERIC, 1) AS avg_freq,
+                  ROUND((SUM(avg_temperature_c * samples) / NULLIF(SUM(samples), 0))::NUMERIC, 1) AS avg_temp_c,
+                  ROUND((SUM(avg_temperature_f * samples) / NULLIF(SUM(samples), 0))::NUMERIC, 1) AS avg_temp_f
+              FROM shelly_data_pt1h
+              WHERE bucket >= ${startTime} AND bucket <= ${endTime} AND device_id IN (${devices})
+              ${groupBy}
+          ),
+          consumption_data AS (
+              SELECT ${byDevice}
+                  time_bucket(${bucket}, bucket, 'Europe/Helsinki') AS rounded_time,
+                  SUM(energy_mw) AS energy_mw
+              FROM shelly_consumption_pt1h
+              WHERE bucket >= ${startTime} AND bucket <= ${endTime} AND device_id IN (${devices})
+              ${groupBy}
+          )`;
 
   return ctx.db.$queryRaw<ShellyConsumption[]>`
-    WITH avg_measurements AS (
-        SELECT
-            device_id,
-            time_bucket(${Prisma.raw(
-    `'${sqlInterval}'`,
-  )}, time) AS rounded_time,
-            ROUND(AVG(apower)::NUMERIC, 1) AS avg_apower,
-            ROUND(AVG(voltage)::NUMERIC, 1) AS avg_voltage,
-            ROUND(AVG(current)::NUMERIC, 1) AS avg_current,
-            ROUND(AVG(freq)::NUMERIC, 1) AS avg_freq,
-            ROUND(AVG(temperature_c)::NUMERIC, 1) AS avg_temp_c,
-            ROUND(AVG(temperature_f)::NUMERIC, 1) AS avg_temp_f
-        FROM shelly_historical_data
-        WHERE time >= ${startTime}
-          AND time <= ${endTime}
-          AND device_id IN (${Prisma.join(deviceIds)})
-        GROUP BY device_id, rounded_time
-    ),
-    consumption_data AS (
-        SELECT
-            device_id,
-            time_bucket(${Prisma.raw(
-    `'${sqlInterval}'`,
-  )}, time) AS rounded_time,
-            SUM(energy_mw) AS energy_mw
-        FROM shelly_historical_consumption_data
-        WHERE time >= ${startTime}
-          AND time <= ${endTime}
-          AND device_id IN (${Prisma.join(deviceIds)})
-        GROUP BY device_id, rounded_time
-    )
+    WITH ${sources}
     SELECT
         c.rounded_time AS time,
-        c.device_id,
+        ${deviceColumn},
         c.energy_mw AS consumption,
         m.avg_apower,
         m.avg_temp_c AS avg_temperature_c,
@@ -180,9 +165,7 @@ const getAggregatedDataV3 = (
         m.avg_current,
         m.avg_freq
     FROM consumption_data c
-    LEFT JOIN avg_measurements m
-      ON m.device_id = c.device_id
-    AND m.rounded_time = c.rounded_time
+    LEFT JOIN avg_measurements m ON ${join}
     ORDER BY 1 DESC, 2 ASC;
   `;
 };

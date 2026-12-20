@@ -80,7 +80,18 @@ export const createTRPCRouter = t.router;
  * guarantee that a user querying is authorized, but you can still access user session data if they
  * are logged in.
  */
-export const publicProcedure = t.procedure;
+/** Logs procedures that take longer than this, so slow pages show up in the server log (#59). */
+const SLOW_PROCEDURE_MS = 500;
+
+const logSlowProcedures = t.middleware(async ({ path, type, next }) => {
+  const start = performance.now();
+  const result = await next();
+  const ms = performance.now() - start;
+  if (ms >= SLOW_PROCEDURE_MS) console.warn(`Slow tRPC ${type} ${path}: ${Math.round(ms)} ms`);
+  return result;
+});
+
+export const publicProcedure = t.procedure.use(logSlowProcedures);
 
 /**
  * Reusable middleware that enforces users are logged in before running the procedure.
@@ -118,7 +129,7 @@ const enforceUserIsAuthed = t.middleware(async ({ ctx, next }) => {
  *
  * @see https://trpc.io/docs/procedures
  */
-export const protectedProcedure = t.procedure.use(enforceUserIsAuthed);
+export const protectedProcedure = publicProcedure.use(enforceUserIsAuthed);
 
 /** Only for the instance admin (Keycloak realm role, see ADR-0001). */
 export const adminProcedure = protectedProcedure.use(({ ctx, next }) => {

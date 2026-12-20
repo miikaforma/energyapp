@@ -33,7 +33,14 @@ describe("notifications migration", { skip: url ? false : "TEST_DATABASE_URL not
     );
   });
 
-  test("quiet hours are kept once per user", async () => {
+  test("power thresholds and offline delays become device settings (#55)", async () => {
+    const settings = await db.shellyDeviceSettings.findMany();
+    assert.deepEqual(settings.map(({ deviceId, powerThresholdW, offlineDelaySeconds }) => ({ deviceId, powerThresholdW, offlineDelaySeconds })), [
+      { deviceId: "shelly-2", powerThresholdW: 50, offlineDelaySeconds: null },
+    ]);
+  });
+
+    test("quiet hours are kept once per user", async () => {
     const settings = await db.notificationSettings.findMany();
     assert.deepEqual(settings.map(({ userId, quietHoursStart, quietHoursEnd }) => ({ userId, quietHoursStart, quietHoursEnd })), [
       { userId: "owner", quietHoursStart: "22:00", quietHoursEnd: "07:00" },

@@ -1335,6 +1335,8 @@ model shellyDeviceState {
   lastSeenAt         DateTime @db.Timestamptz(6) @map("last_seen_at")
   isOnline           Boolean  @map("is_online")
   onlineChangedAt    DateTime @db.Timestamptz(6) @map("online_changed_at")
+  isOutputOn         Boolean  @default(false) @map("is_output_on")
+  outputChangedAt    DateTime? @db.Timestamptz(6) @map("output_changed_at")
   lastPowerW         Float    @map("last_power_w")
   isConsuming        Boolean  @map("is_consuming")
   consumingChangedAt DateTime? @db.Timestamptz(6) @map("consuming_changed_at")
@@ -1503,4 +1505,31 @@ model notificationDelivery {
   event    notificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, endpoint])
+}
+
+/// A run of consumption of a Shelly device or group (#55), written by ShellyLogger.
+model shellyRun {
+  id                  BigInt    @id @default(autoincrement())
+  deviceId            String?   @map("device_id")
+  groupKey            String?   @map("group_key")
+  startedAt           DateTime  @db.Timestamptz(6) @map("started_at")
+  endedAt             DateTime? @db.Timestamptz(6) @map("ended_at")
+  startPowerW         Float?    @map("start_power_w")
+  peakPowerW          Float?    @map("peak_power_w")
+  startEnergyWh       Float?    @map("start_energy_wh")
+  startEnergyByDevice Json?     @map("start_energy_by_device")
+  energyWh            Float?    @map("energy_wh")
+  createdAt           DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt           DateTime  @default(now()) @db.Timestamptz(6) @map("updated_at")
+
+  @@map("shelly_run")
+}
+
+/// Per-device settings read by ShellyLogger (#55); null = the logger's default.
+model shellyDeviceSettings {
+  deviceId            String   @id
+  powerThresholdW     Float?
+  offlineDelaySeconds Int?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @default(now()) @updatedAt
 }

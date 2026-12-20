@@ -51,7 +51,15 @@ FROM SERVER prod_server
 INTO prod_fdw;
 
 
+-- Fetch 10,000 rows per round trip instead of the default 100: with many
+-- rows (Ruuvi has ~300,000 a day) the round trips through the tunnel are what
+-- makes a copy slow. Once per local database (SET instead of ADD to change it).
+ALTER SERVER prod_server OPTIONS (ADD fetch_size '10000');
+
 -- Import data from remote
+-- Write the dates out as literals: only then does postgres_fdw send the filter
+-- to production. now() or a subquery on a local table (like MAX(time) below)
+-- isn't sent, so production streams the WHOLE table and it's filtered locally.
 SET statement_timeout = 0;
 INSERT INTO public.shelly_historical_data
 SELECT *
@@ -68,7 +76,9 @@ WHERE time >= '2026-03-01'
   AND time < '2026-03-19'
 ON CONFLICT DO NOTHING;
 
--- Once caught up, you can switch to incremental updates by using the latest timestamp in the local database as the starting point for the next import. For example:
+-- Incremental form: SLOW on big tables, because the MAX() subquery is local and
+-- the whole remote table is fetched (see above). Prefer looking up MAX(time)
+-- locally first and writing it into the query as a literal date.
 INSERT INTO public.shelly_historical_data
 SELECT *
 FROM prod_fdw.shelly_historical_data p
@@ -78,6 +88,8 @@ WHERE p."time" > (
 )
 ON CONFLICT ("time", "device_id") DO NOTHING;
 
+-- Ruuvi raw readings are ~300,000 rows a day: a few days are enough for the
+-- device list; the charts read the downsampled tables, copy more of those.
 SET statement_timeout = 0;
 INSERT INTO public.ruuvi_measurements
 SELECT *
@@ -121,3 +133,6 @@ LIMIT TO (shelly_historical_data)
 FROM SERVER prod_server
 INTO prod_fdw;
 
+-- When done: end this session (e.g. close the HeidiSQL tab). That closes the
+-- connection to production; check there that nothing from this machine is
+-- left idle (pg_stat_activity, client_addr).

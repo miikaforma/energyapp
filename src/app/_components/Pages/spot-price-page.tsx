@@ -1,6 +1,5 @@
 "use client";
 
-import { DayDatePicker } from "@energyapp/app/_components/FormItems/antd-day-datepicker";
 import { api } from "@energyapp/trpc/react";
 import {
   Button,
@@ -9,12 +8,9 @@ import {
   Space,
   Table,
 } from "antd";
-import PeriodBar from "../Navigation/period-bar";
 const { Column } = Table;
 import {
-  CalendarOutlined,
   CaretRightFilled,
-  RedoOutlined,
 } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
@@ -39,12 +35,12 @@ import { useSettingsStore } from "@energyapp/app/_stores/settings/settings";
 import useGetSpotPrices from "@energyapp/app/_hooks/queries/useGetSpotPrices";
 import useUpdateSpotPrices from "@energyapp/app/_hooks/mutations/useUpdateSpotPrices";
 import { ElectricitySpotPrice } from "@energyapp/app/_components/ColumnRenders/SpotPrice/electricity-spot-price";
-import { ElectricityPrice } from "@energyapp/app/_components/ColumnRenders/SpotPrice/electricity-price";
 import SpotPriceSummary from "@energyapp/app/_components/Descriptions/spotprice-summary";
 import SpotPricesChart from "@energyapp/app/_components/Charts/spot-prices-chart";
 import { YearRangeDatePicker } from "@energyapp/app/_components/FormItems/antd-year-range-datepicker";
 import useGetSpotPriceRange from "@energyapp/app/_hooks/queries/useGetSpotPriceRange";
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import SpotPriceDayPage from "./spot-price-day-page";
 
 dayjs.extend(isSameOrAfter);
 dayjs.extend(isSameOrBefore);
@@ -124,39 +120,20 @@ const getDefaultEndDate = (timePeriod: TimePeriod, dateQuery?: Dayjs) => {
   }
 };
 
-const getSelectedDate = (date: dayjs.Dayjs) => {
-  // Yesterday
-  if (date.isSame(dayjs().subtract(1, "day"), "day")) {
-    return "yesterday";
-  }
-  // Today
-  else if (date.isSame(dayjs(), "day")) {
-    return "today";
-  }
-  // Tomorrow
-  else if (date.isSame(dayjs().add(1, "day"), "day")) {
-    return "tomorrow";
-  }
-  // Other
-  else {
-    return "";
-  }
-};
 
+/** Tunti and 15 min use the day view; Päivä, Kuukausi and Vuosi this page (spot prices only). */
 export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
-  const router = useRouter();
+  if (timePeriod === TimePeriod.PT15M || timePeriod === TimePeriod.PT1H) {
+    return <SpotPriceDayPage timePeriod={timePeriod} />;
+  }
+  return <PeriodSpotPricePage timePeriod={timePeriod} />;
+}
+
+function PeriodSpotPricePage({ timePeriod }: SpotPricePageProps) {
   const searchParams = useSearchParams()
   const dateQuery = searchParams.get('date')
 
   const { data: session } = useSession();
-  const { data: scheduleDevices } = api.shelly.getScheduleDevices.useQuery(
-    undefined,
-    {
-      enabled:
-        Boolean(session) &&
-        (timePeriod === TimePeriod.PT15M || timePeriod === TimePeriod.PT1H),
-    },
-  );
   const [startDate, setStartDate] = useState(getDefaultStartDate(timePeriod, dateQuery ? dayjs(dateQuery) : undefined));
   const [endDate, setEndDate] = useState(getDefaultEndDate(timePeriod, dateQuery ? dayjs(dateQuery) : undefined));
   const utils = api.useUtils();
@@ -165,7 +142,6 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
 
   // Get the current hour
   const [currentHour, setCurrentHour] = useState(new Date().getHours());
-  const [selectedDate, setSelectedDate] = useState(getSelectedDate(dateQuery ? dayjs(dateQuery) : dayjs()));
 
   // Get spot price range
   const { data: spotPriceRange } = useGetSpotPriceRange({
@@ -253,52 +229,12 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
         endDate = endDate.endOf("year");
         break;
       }
-      case TimePeriod.PT15M:
-      case TimePeriod.PT1H: {
-        setSelectedDate(getSelectedDate(dayjs(date)));
-        break;
-      }
     }
 
     setStartDate(startDate.hour(0).minute(0).second(0).millisecond(0));
     setEndDate(endDate.hour(23).minute(59).second(59).millisecond(999));
   };
 
-  // When selected date from the quick menu changes
-  const changeSelectedDate = (selectedDate: string) => {
-    setSelectedDate(selectedDate);
-    switch (selectedDate) {
-      case "yesterday": {
-        setStartDate(
-          dayjs().add(-1, "day").hour(0).minute(0).second(0).millisecond(0),
-        );
-        setEndDate(
-          dayjs()
-            .add(-1, "day")
-            .hour(23)
-            .minute(59)
-            .second(59)
-            .millisecond(999),
-        );
-        break;
-      }
-      case "today":
-      default: {
-        setStartDate(dayjs().hour(0).minute(0).second(0).millisecond(0));
-        setEndDate(dayjs().hour(23).minute(59).second(59).millisecond(999));
-        break;
-      }
-      case "tomorrow": {
-        setStartDate(
-          dayjs().add(1, "day").hour(0).minute(0).second(0).millisecond(0),
-        );
-        setEndDate(
-          dayjs().add(1, "day").hour(23).minute(59).second(59).millisecond(999),
-        );
-        break;
-      }
-    }
-  };
 
   const onDateRangeChange = (start: Dayjs, end: Dayjs) => {
     setStartDate(
@@ -318,68 +254,9 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
     });
   };
 
-  // Whether to show the update button
-  const showUpdateButton = () => {
-    const dateNow = dayjs();
-    const todayUpdateFrom = dayjs()
-      .set("hour", 13)
-      .set("minute", 45)
-      .set("second", 0)
-      .set("ms", 0);
-    const todayUpdateTo = dayjs()
-      .set("hour", 23)
-      .set("minute", 59)
-      .set("second", 59)
-      .set("ms", 1000);
-    const data = spotResponse?.prices ?? [];
-
-    return (
-      session &&
-      ((selectedDate !== "tomorrow" && data?.length <= 1) ||
-        (selectedDate === "tomorrow" &&
-          data?.length <= 1 &&
-          dateNow.isSameOrAfter(todayUpdateFrom) &&
-          dateNow.isSameOrBefore(todayUpdateTo)))
-    );
-  };
 
   const filters = () => {
     switch (timePeriod) {
-      case TimePeriod.PT15M:
-      case TimePeriod.PT1H:
-        return (
-          <Row style={{ paddingBottom: 8 }}>
-            <Col flex="auto">
-              <DayDatePicker
-                value={startDate}
-                onChange={onDateChange}
-                disabledNextDays={1}
-                minDate={spotPriceRange?.min}
-              ></DayDatePicker>
-            </Col>
-            {scheduleDevices && scheduleDevices.length > 0 && (
-              <Col flex="none">
-                <Button
-                  icon={<CalendarOutlined />}
-                  onClick={() => router.push("/consumptions/shelly/schedule")}
-                >
-                  Shelly-ajastus
-                </Button>
-              </Col>
-            )}
-            {showUpdateButton() && (
-              <Col flex="none">
-                {
-                  <Button
-                    loading={isUpdating}
-                    onClick={executeUpdateSpotPrices}
-                    icon={!isUpdating && <RedoOutlined />}
-                  ></Button>
-                }
-              </Col>
-            )}
-          </Row>
-        );
       case TimePeriod.P1D:
         return (
           <Row style={{ paddingBottom: 8 }}>
@@ -463,17 +340,6 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
       className="text-center"
       style={{ width: "calc(100vw - 32px)" }}
     >
-      {(timePeriod === TimePeriod.PT15M || timePeriod === TimePeriod.PT1H) && (
-        <PeriodBar
-          value={selectedDate}
-          onChange={changeSelectedDate}
-          options={[
-            { value: "yesterday", label: "Eilen" },
-            { value: "today", label: "Tänään" },
-            { value: "tomorrow", label: "Huomenna" },
-          ]}
-        />
-      )}
       {filters()}
       <SpotPriceSummary spotResponse={spotResponse} settings={settings} />
       <SpotPricesChart
@@ -514,17 +380,6 @@ export default function SpotPricePage({ timePeriod }: SpotPricePageProps) {
             ElectricitySpotPrice({ spotPrice: row })
           }
         />
-        {(timePeriod === TimePeriod.PT15M ||
-          timePeriod === TimePeriod.PT1H) && (
-          <Column
-            title="Sähkön hinta"
-            dataIndex="price"
-            key="full_price"
-            render={(_data: number, row: ISpotPrice) =>
-              ElectricityPrice(row, settings)
-            }
-          />
-        )}
       </Table>
       {session && (
         <Row>

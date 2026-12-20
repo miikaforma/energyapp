@@ -103,3 +103,54 @@ export const calculateSettingsPrice = (
     addTax(new Date(time), addMargin(spotPriceWithTax, settings.margin), settings.addElectricityTax),
     getTransfer(new Date(time), settings),
   );
+
+/** One part of a price, c/kWh. */
+export type PricePart = { label: string; value: number };
+
+/**
+ * The parts of `calculateContractPrice` (spot without VAT, VAT, margin,
+ * transfer, electricity tax); they add up to the same total.
+ *
+ * @param spotPrice spot price without VAT, c/kWh
+ */
+export function contractPriceParts(spotPrice: number, time: number, contract: PricingContract): PricePart[] {
+  const hour = dayjs(time).tz("Europe/Helsinki").hour();
+  const transferNight = isNightHour(
+    hour,
+    contract.night_start_hour_transfer ?? contract.night_start_hour ?? 22,
+    contract.night_end_hour_transfer ?? contract.night_end_hour ?? 7,
+  );
+  const vatPercentage = contract.negative_no_tax && spotPrice < 0 ? 0 : contract.tax_percentage;
+  const parts: PricePart[] = [
+    { label: "Spot (alv 0 %)", value: spotPrice },
+    { label: `ALV ${vatPercentage.toLocaleString("fi-FI")} %`, value: spotPrice * (vatPercentage / 100) },
+  ];
+  if (contract.contract_type === CONTRACT_TYPE.SPOT) parts.push({ label: "Marginaali", value: contract.margin ?? 0 });
+  parts.push(
+    { label: transferNight ? "Siirto (yö)" : "Siirto (päivä)", value: transferNight ? contract.night_fee_transfer : contract.day_fee_transfer },
+    { label: "Sähkövero", value: contract.tax_fee_transfer },
+  );
+  return parts;
+}
+
+/**
+ * The parts of `calculateSettingsPrice`; they add up to the same total.
+ *
+ * @param spotPrice spot price without VAT, c/kWh
+ * @param spotPriceWithTax spot price including VAT, c/kWh
+ */
+export function settingsPriceParts(spotPrice: number, spotPriceWithTax: number, time: number, settings: ISettings): PricePart[] {
+  const date = new Date(time);
+  // Same night rule as getTransfer.
+  const hour = dayjs(time).hour();
+  const night = settings.nightTransfer && (hour >= settings.nightStart || hour < settings.nightEnd);
+  const parts: PricePart[] = [
+    { label: "Spot (alv 0 %)", value: spotPrice },
+    { label: "ALV", value: spotPriceWithTax - spotPrice },
+  ];
+  if (settings.margin > 0) parts.push({ label: "Marginaali", value: settings.margin });
+  const transfer = getTransfer(date, settings);
+  if (transfer > 0) parts.push({ label: night ? "Siirto (yö)" : "Siirto (päivä)", value: transfer });
+  if (settings.addElectricityTax) parts.push({ label: "Sähkövero", value: addTax(date, 0, true) });
+  return parts;
+}

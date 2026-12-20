@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calculateContractPrice, CONTRACT_TYPE, findContractAt, isNightHour, type PricingContract } from "./contractPrice";
+import { calculateContractPrice, calculateSettingsPrice, contractPriceParts, CONTRACT_TYPE, findContractAt, isNightHour, settingsPriceParts, type PricingContract } from "./contractPrice";
 
 const baseContract: PricingContract = {
   id: 1,
@@ -95,4 +95,30 @@ test("uses the contract valid at each time when a contract changes at midnight",
   assert.equal(findContractAt(contracts, helsinki("2026-12-08T23:45:00"))?.id, 1);
   assert.equal(findContractAt(contracts, helsinki("2026-12-09T00:00:00"))?.id, 2);
   assert.equal(findContractAt([newContract], helsinki("2026-12-08T23:45:00")), undefined);
+});
+
+const sum = (parts: { value: number }[]) => parts.reduce((a, p) => a + p.value, 0);
+
+test("price parts add up to the contract price, with the night transfer at night", () => {
+  for (const time of [helsinki("2026-12-08T12:00:00"), helsinki("2026-12-08T23:00:00")]) {
+    for (const contract of [baseContract, { ...baseContract, contract_type: CONTRACT_TYPE.FIXED }, { ...baseContract, negative_no_tax: true }]) {
+      for (const spot of [4, -1]) close(sum(contractPriceParts(spot, time, contract)), calculateContractPrice(spot, time, contract));
+    }
+  }
+  const night = contractPriceParts(4, helsinki("2026-12-08T23:00:00"), baseContract);
+  assert.deepEqual(night.map((p) => p.label), ["Spot (alv 0 %)", "ALV 25,5 %", "Marginaali", "Siirto (yö)", "Sähkövero"]);
+  assert.equal(contractPriceParts(4, helsinki("2026-12-08T12:00:00"), { ...baseContract, contract_type: CONTRACT_TYPE.FIXED }).some((p) => p.label === "Marginaali"), false);
+});
+
+test("price parts add up to the settings price", () => {
+  const settings = {
+    margin: 0.59, addElectricityTax: true, nightTransfer: true, transferDay: 2.95, transferNight: 1.5,
+    nightStart: 22, nightEnd: 7, showConsumptionEffects: true, showSpot: false, addMarginToShowSpot: false,
+    additionalHourInSpotPrices: true,
+  };
+  for (const time of [helsinki("2026-12-08T12:00:00"), helsinki("2026-12-08T23:00:00")]) {
+    close(sum(settingsPriceParts(4, 4 * 1.255, time, settings)), calculateSettingsPrice(4 * 1.255, time, settings));
+    close(sum(settingsPriceParts(4, 4 * 1.255, time, { ...settings, margin: 0, addElectricityTax: false })),
+      calculateSettingsPrice(4 * 1.255, time, { ...settings, margin: 0, addElectricityTax: false }));
+  }
 });

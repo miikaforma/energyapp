@@ -24,6 +24,10 @@ export interface ISettings {
     showSpot: boolean;
     addMarginToShowSpot: boolean;
     additionalHourInSpotPrices: boolean;
+    /** Signed in: price from the contract valid at each time ("contract", the default) or from these settings. */
+    priceSource?: "contract" | "settings";
+    /** The spot price day view shows the electricity price ("full", the default) or the spot price. */
+    dayPriceView?: "full" | "spot";
 }
 
 export interface ISpotPriceResponse {

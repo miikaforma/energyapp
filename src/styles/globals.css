@@ -18,3 +18,24 @@
 .table-row-current {
     color: #00a6cc;
 }
+/*
+ * On touch screens the app behaves like a native app: scrolling or a long
+ * press doesn't start selecting text. Form fields stay selectable; desktop
+ * (mouse) keeps normal text selection.
+ */
+@media (hover: none) and (pointer: coarse) {
+    body {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    input,
+    textarea,
+    [contenteditable="true"] {
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
+    }
+}

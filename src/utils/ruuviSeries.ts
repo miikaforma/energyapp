@@ -121,3 +121,15 @@ export const byHelsinkiDay = (points: Point[]) => {
 
 /** Minutes since the latest reading after which a sensor counts as not reporting. */
 export const RUUVI_STALE_MINUTES = 15;
+
+/** The last measured value of each metric in a series: "now" when looking at the past. */
+export const latestFromSeries = (series: RuuviSeries): RuuviLatest => {
+  const latest: RuuviLatest = {};
+  for (const key of Object.keys(series) as MetricKey[]) {
+    const last = [...series[key]].reverse().find((p) => p.avg != null);
+    if (!last) continue;
+    latest[key] = last.avg;
+    if (!latest.time || last.time.isAfter(latest.time)) latest.time = last.time;
+  }
+  return latest;
+};

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byHelsinkiDay, measuredMetrics, pointStats, toRuuviLatest, toRuuviSeries, formatMetric, RUUVI_METRICS } from "./ruuviSeries";
+import { byHelsinkiDay, measuredMetrics, pointStats, toRuuviLatest, toRuuviSeries, formatMetric, RUUVI_METRICS, latestFromSeries } from "./ruuviSeries";
 
 const row = (time: string, t: number, extra: Record<string, unknown> = {}) => ({
   time: new Date(time),
@@ -49,4 +49,15 @@ test("latest raw reading and formatting", () => {
   assert.equal(formatMetric(RUUVI_METRICS[0]!, l.temperature), "21,5 °C");
   assert.equal(formatMetric(RUUVI_METRICS[0]!, null), "–");
   assert.deepEqual(toRuuviLatest(null), {});
+});
+
+test("latestFromSeries takes each metric's last measured value", () => {
+  const series = toRuuviSeries([
+    { time: new Date("2026-12-01T10:00:00Z"), avg_temperature: 20, min_temperature: 19, max_temperature: 21, avg_humidity: 40, min_humidity: 40, max_humidity: 40 },
+    { time: new Date("2026-12-01T10:15:00Z"), avg_temperature: 21, min_temperature: 21, max_temperature: 21, avg_humidity: null, min_humidity: null, max_humidity: null },
+  ]);
+  const latest = latestFromSeries(series);
+  assert.equal(latest.temperature, 21);
+  assert.equal(latest.humidity, 40);
+  assert.equal(latest.time?.toISOString(), "2026-12-01T10:15:00.000Z");
 });

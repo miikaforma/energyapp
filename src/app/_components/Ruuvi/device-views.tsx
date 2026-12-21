@@ -36,17 +36,26 @@ type ViewProps = { series: RuuviSeries; latest: RuuviLatest; metrics: Metric[] }
 
 const helsinki = (p: Point) => p.time.tz("Europe/Helsinki");
 
-/** Axis labels: the date at midnight, hours in between (fewer on longer ranges). */
+/**
+ * Axis labels: the date at midnight, hours in between (fewer on longer ranges).
+ * On a narrow chart only every n-th date is labelled so they don't overlap.
+ */
 const axisLabel = (points: Point[]) => {
   const span = points.length > 1 ? points[points.length - 1]!.time.diff(points[0]!.time, "hour") : 0;
   const every = span <= 30 ? 3 : span <= 80 ? 12 : 24;
-  return (index: number) => {
+  const first = points[0] ? helsinki(points[0]).startOf("day") : undefined;
+  return (index: number, chartWidth: number) => {
     const p = points[index];
-    if (!p) return "";
+    if (!p || !first) return "";
     const t = helsinki(p);
     if (t.minute() !== 0) return "";
-    if (t.hour() === 0) return t.format("D.M.");
-    return every < 24 && t.hour() % every === 0 ? t.format("HH") : "";
+    if (t.hour() === 0) {
+      // About 44 px per "D.M." label.
+      const days = Math.max(1, Math.ceil(span / 24));
+      const dayStep = Math.max(1, Math.ceil(days / Math.max(1, Math.floor(chartWidth / 44))));
+      return Math.round(t.diff(first, "day", true)) % dayStep === 0 ? t.format("D.M.") : "";
+    }
+    return every < 24 && t.hour() % every === 0 && chartWidth / (span / every) >= 28 ? t.format("HH") : "";
   };
 };
 
@@ -73,7 +82,7 @@ export function MetricChart({ metric, points, height, band = true }: { metric: M
       },
     },
     scales: {
-      x: { ticks: { color: "#9ca3af", maxRotation: 0, autoSkip: false, callback: (_v, i) => label(i) }, grid: { display: false } },
+      x: { ticks: { color: "#9ca3af", maxRotation: 0, autoSkip: false, callback(_v, i) { return label(i, this.chart.width); } }, grid: { display: false } },
       y: { ticks: { color: "#9ca3af", maxTicksLimit: 5 }, grid: { color: "rgba(255,255,255,0.07)" } },
     },
     elements: { point: { radius: 0 }, line: { tension: 0.25 } },
@@ -183,8 +192,11 @@ export function ChartsView({ series, latest, metrics }: ViewProps) {
   );
 }
 
-/** Päivittäin: the chosen metric now, today's chart, and one min–max row per day. */
-export function DailyView({ series, latest, metrics }: ViewProps) {
+/**
+ * Päivittäin: the chosen metric now, today's chart, and one min–max row per day.
+ * With `asOf` (looking at the past) that day stands in for today.
+ */
+export function DailyView({ series, latest, metrics, asOf }: ViewProps & { asOf?: dayjs.Dayjs }) {
   const [selected, setSelected] = useState<MetricKey>("temperature");
   const shown = withoutBattery(metrics);
   const metric = shown.find((m) => m.key === selected) ?? shown[0];
@@ -193,13 +205,14 @@ export function DailyView({ series, latest, metrics }: ViewProps) {
   const lo = Math.min(...days.map((d) => d.stats.min));
   const hi = Math.max(...days.map((d) => d.stats.max));
   const pos = (v: number) => `${((v - lo) / (hi - lo || 1)) * 100}%`;
-  const today = dayjs().tz("Europe/Helsinki").format("YYYY-MM-DD");
+  const today = (asOf ?? dayjs()).tz("Europe/Helsinki").format("YYYY-MM-DD");
+  const todayName = asOf ? asOf.tz("Europe/Helsinki").locale("fi").format("dd D.M.") : "Tänään";
   const todayPoints = days.find((d) => d.day === today)?.points;
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
       <div className={`${ruuviCard} flex items-end justify-between gap-3`}>
         <div>
-          <div className="text-xs uppercase tracking-wide text-gray-400">{metric.name} nyt</div>
+          <div className="text-xs uppercase tracking-wide text-gray-400">{metric.name} {asOf ? `${todayName} lopussa` : "nyt"}</div>
           <div className="text-5xl font-light tabular-nums" style={{ color: metric.color }}>
             {formatMetric(metric, latest[metric.key])}
           </div>
@@ -227,7 +240,7 @@ export function DailyView({ series, latest, metrics }: ViewProps) {
       </div>
       {todayPoints && (
         <div className={ruuviCard}>
-          <div className="mb-1 text-sm text-gray-300">Tänään</div>
+          <div className="mb-1 text-sm text-gray-300">{todayName}</div>
           <MetricChart metric={metric} points={todayPoints} height={120} band={false} />
         </div>
       )}
@@ -242,7 +255,7 @@ export function DailyView({ series, latest, metrics }: ViewProps) {
           {days.map(({ day, stats }) => (
             <div key={day} className="flex items-center py-1.5 text-sm">
               <span className="w-20 text-gray-300">
-                {day === today ? "Tänään" : dayjs(day).locale("fi").format("dd D.M.")}
+                {day === today && !asOf ? "Tänään" : dayjs(day).locale("fi").format("dd D.M.")}
               </span>
               <span className="w-16 pr-2 text-right tabular-nums text-sky-300">{formatMetric(metric, stats.min)}</span>
               <div className="relative mx-1 h-2 flex-1 rounded-full bg-white/10">

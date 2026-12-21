@@ -1,44 +1,32 @@
 "use client";
 
-import * as React from "react";
-import AppBar from "@mui/material/AppBar";
-import Box from "@mui/material/Box";
-import Toolbar from "@mui/material/Toolbar";
-import Typography from "@mui/material/Typography";
-import IconButton from "@mui/material/IconButton";
-import AccountCircle from "@mui/icons-material/AccountCircle";
-import MenuItem from "@mui/material/MenuItem";
-import Menu from "@mui/material/Menu";
-import Divider from "@mui/material/Divider";
-import { roleLabels } from "@energyapp/app/_components/Households/household-display";
-import { type Session } from "next-auth";
+// The app bar: one row of live values (each a link to its page), a panel with
+// every value and sensor, and the account menu with the household switch.
+// Readings older than STALE_MIN are dimmed and show their age.
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import useGetLatestSolarmanProduction from "@energyapp/app/_hooks/queries/useGetLatestSolarmanProduction";
-import { Tag, Tooltip } from "antd";
+import { type Session } from "next-auth";
+import dayjs, { type Dayjs } from "dayjs";
 import EuroIcon from "@mui/icons-material/Euro";
+import BoltIcon from "@mui/icons-material/ElectricBolt";
 import SolarPowerIcon from "@mui/icons-material/SolarPower";
 import ThermostatIcon from "@mui/icons-material/Thermostat";
-import useGetCurrentSpotPrice from "@energyapp/app/_hooks/queries/useGetCurrentSpotPrice";
-import useHomewizardSubscription from "@energyapp/app/_hooks/subscriptions/useHomewizardSubscription";
-import { Stack } from "@mui/material";
-import { getColorForTotalPower, getTagColorForWatts, getTemperatureC, kwhOrWattsShortString, kwhOrWattsString, wattsString } from "@energyapp/utils/powerHelpers";
-import RelativeTime from "@energyapp/app/_components/Helpers/relative-time";
-import { type Dayjs } from "dayjs";
-import { TimePeriod } from "@energyapp/shared/enums";
-import { dateToShortSpotTimeString } from "@energyapp/utils/timeHelpers";
-import { formatNumberToFI } from "@energyapp/utils/numberFormat";
-import { type IUserAccessResponse } from "@energyapp/shared/interfaces";
-import useGetRuuviDevicesWithInfo from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviDevicesWithInfo";
 import { type homewizard_measurements } from "@energyapp/generated/client";
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
-import HomeIcon from '@mui/icons-material/Home';
-import CheckIcon from '@mui/icons-material/Check';
-import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
-import Button from "@mui/material/Button";
-import ListItemIcon from "@mui/material/ListItemIcon";
+import { type IUserAccessResponse } from "@energyapp/shared/interfaces";
 import { HOUSEHOLD_COOKIE } from "@energyapp/shared/constants";
+import useGetCurrentSpotPrice from "@energyapp/app/_hooks/queries/useGetCurrentSpotPrice";
+import useGetLatestSolarmanProduction from "@energyapp/app/_hooks/queries/useGetLatestSolarmanProduction";
+import useGetRuuviDevicesWithInfo from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviDevicesWithInfo";
+import useHomewizardSubscription from "@energyapp/app/_hooks/subscriptions/useHomewizardSubscription";
+import usePriceLevel from "@energyapp/app/_hooks/usePriceLevel";
+import { roleLabels } from "@energyapp/app/_components/Households/household-display";
+
+type Props = {
+  session: Session | null;
+  userAccesses: IUserAccessResponse[];
+  homeWizardData: homewizard_measurements | null;
+  householdSelection: HouseholdSelection | null;
+};
 
 export type HouseholdSelection = {
   households: { id: number; name: string }[];
@@ -47,634 +35,440 @@ export type HouseholdSelection = {
   isInstanceAdmin: boolean;
 };
 
-// Stores the choice for a year and reloads, so server pages, queries and the
-// WebSocket connection all pick up the new household.
+type Time = Date | string | Dayjs;
+const fmt = (n: number, d = 1) =>
+  n.toLocaleString("fi-FI", {
+    minimumFractionDigits: d,
+    maximumFractionDigits: d,
+  });
+const watts = (w: number) =>
+  Math.abs(w) >= 1000 ? `${fmt(w / 1000, 2)} kW` : `${Math.round(w)} W`;
+const tempColor = (t: number) =>
+  t < 0 ? "#67e8f9" : t < 15 ? "#86efac" : t < 25 ? "#fde047" : "#fca5a5";
+/** Older than this, a reading is shown dimmed with its age. */
+const STALE_MIN = 30;
+const isStale = (t: Time) => dayjs().diff(dayjs(t), "minute") > STALE_MIN;
+const age = (t: Time) => {
+  const m = dayjs().diff(dayjs(t), "minute");
+  if (m < 1) return "nyt";
+  if (m < 60) return `${m} min sitten`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h} h sitten`;
+  const d = Math.floor(h / 24);
+  return d < 60 ? `${d} pv sitten` : `${Math.floor(d / 30)} kk sitten`;
+};
+
+const AIR_MAC = "C6D1A71DE3F8";
+type Sensor = {
+  id: string;
+  name: string;
+  temperature: number;
+  humidity: number | null;
+  time: Time;
+};
+type Live = {
+  price: { value: number; noVat: number; slot: string; color: string } | null;
+  solar: { watts: number; time: Time } | null;
+  power: { total: number; phases: number[]; time: Time } | null;
+  sensors: Sensor[];
+  main: Sensor | undefined;
+};
+
+function useLive({ userAccesses, homeWizardData }: Props): Live {
+  const has = (type: string) => userAccesses.some((a) => a.type === type);
+  const level = usePriceLevel();
+  const { data: price } = useGetCurrentSpotPrice();
+  const { data: solar } = useGetLatestSolarmanProduction({
+    enabled: has("SOLARMAN"),
+  });
+  const { data: devices } = useGetRuuviDevicesWithInfo({
+    enabled: has("RUUVI"),
+  });
+  const [hw, setHw] = useState<homewizard_measurements | null>(homeWizardData);
+  useHomewizardSubscription((d) => setHw(d), has("HOMEWIZARD"));
+
+  const sensors: Sensor[] = (devices ?? [])
+    .filter((d) => d.latestData?.temperature != null)
+    .map((d) => ({
+      id: d.accessId,
+      name: d.serviceAccess.accessName ?? d.accessId,
+      temperature: Number(d.latestData!.temperature),
+      humidity:
+        d.latestData!.humidity == null ? null : Number(d.latestData!.humidity),
+      time: d.latestData!.time,
+    }));
+
+  return {
+    price: price
+      ? {
+          value: price.price_with_tax,
+          noVat: price.price,
+          slot: `${dayjs(price.time).format("HH:mm")}–${dayjs(price.time).add(15, "minute").format("HH:mm")}`,
+          color: level(price.price_with_tax, "spot").color,
+        }
+      : null,
+    solar:
+      has("SOLARMAN") && solar
+        ? { watts: solar.output_power_active, time: solar.time }
+        : null,
+    power:
+      has("HOMEWIZARD") && hw
+        ? {
+            total: hw.power_w ?? 0,
+            phases: [
+              hw.power_l1_w ?? 0,
+              hw.power_l2_w ?? 0,
+              hw.power_l3_w ?? 0,
+            ],
+            time: hw.timestamp,
+          }
+        : null,
+    sensors,
+    main: sensors.find((s) => s.id.includes(AIR_MAC)) ?? sensors[0],
+  };
+}
+
 const selectHousehold = (id: number) => {
   document.cookie = `${HOUSEHOLD_COOKIE}=${id}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
   window.location.reload();
 };
 
-const getRelativeTimeStamp = (time: string | number | Date | Dayjs) => {
-  if (!time) {
-    return (
-      <span
-        style={{ fontStyle: "italic", color: "gray", whiteSpace: "nowrap" }}
-      >
-        ei tiedossa
-      </span>
-    );
-  }
+const bar =
+  "sticky top-0 z-[1100] w-full border-b border-white/10 bg-[#1b1b1b] text-white";
+const iconSx = { fontSize: 15 };
 
+/* ---------- shared pieces ---------- */
+
+/** One live value: big number, small caption; dimmed with its age when stale. */
+function Stat({
+  href,
+  icon,
+  value,
+  caption,
+  color,
+  time,
+}: {
+  href: string;
+  icon: ReactNode;
+  value: ReactNode;
+  caption: ReactNode;
+  color: string;
+  time?: Time;
+}) {
+  const stale = time ? isStale(time) : false;
   return (
-    <span style={{ fontStyle: "italic", color: "gray", whiteSpace: "nowrap" }}>
-      <RelativeTime timestamp={time}></RelativeTime>
+    <Link
+      href={href}
+      className="flex min-w-0 flex-1 flex-col items-center rounded-lg px-1 py-1 hover:bg-white/10"
+    >
+      <span
+        className={`flex items-center gap-1 whitespace-nowrap text-[15px] font-semibold tabular-nums ${stale ? "opacity-40" : ""}`}
+        style={{ color }}
+      >
+        {icon}
+        {value}
+      </span>
+      <span
+        className={`max-w-full truncate text-[10px] ${stale ? "text-amber-400" : "text-gray-500"}`}
+      >
+        {stale && time ? age(time) : caption}
+      </span>
+    </Link>
+  );
+}
+
+/** Three tiny bars for L1–L3; import is drawn upwards in green, use in pink. */
+function Phases({ phases }: { phases: number[] }) {
+  const max = Math.max(1000, ...phases.map(Math.abs));
+  return (
+    <span
+      className="flex h-2.5 items-end gap-[2px]"
+      aria-label={phases.map((p, i) => `L${i + 1} ${watts(p)}`).join(", ")}
+    >
+      {phases.map((p, i) => (
+        <span
+          key={i}
+          className="w-1 rounded-sm"
+          style={{
+            height: `${Math.max(15, (Math.abs(p) / max) * 100)}%`,
+            background: p < 0 ? "#86efac" : "#f9a8d4",
+          }}
+        />
+      ))}
     </span>
   );
-};
+}
 
-export default function MenuAppBar({ session, userAccesses, homeWizardData, householdSelection }: { session: Session | null, userAccesses: IUserAccessResponse[]; homeWizardData: homewizard_measurements | null; householdSelection: HouseholdSelection | null; }) {
-  const router = useRouter();
-  const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
-  const [householdAnchorEl, setHouseholdAnchorEl] = React.useState<null | HTMLElement>(null);
-  // The selector only appears when there is more than one household to choose from.
-  const households = householdSelection?.households ?? [];
-  const selectedHousehold = households.find((household) => household.id === householdSelection?.selectedId);
-
-  const hasSolarman = userAccesses.some((access: { type: string }) => access.type === "SOLARMAN");
-  const hasRuuvi = userAccesses.some((access: { type: string }) => access.type === "RUUVI");
-  const hasHomewizard = userAccesses.some((access: { type: string }) => access.type === "HOMEWIZARD");
-
-  // Get current spot price
-  const { data: currentSpotPrice } = useGetCurrentSpotPrice();
-
-  // Get latest production
-  const { data: latestProduction } = useGetLatestSolarmanProduction({ enabled: hasSolarman });
-
-  // Get ruuvi devices with info
-  const { data: devices } = useGetRuuviDevicesWithInfo({ enabled: hasRuuvi });
-  const ruuviAir = devices?.find(device => device.latestData?.mac?.includes("C6D1A71DE3F8"));
-
-  // Homewizard subscription for latest measurement
-  const [homewizardData, setHomewizardData] = React.useState<homewizard_measurements | null>(homeWizardData);
-  useHomewizardSubscription((data) => setHomewizardData(data), hasHomewizard);
-
-  const handleMenu = (event: React.MouseEvent<HTMLElement>) => {
-    setAnchorEl(event.currentTarget);
-  };
-
-  const handleClose = () => {
-    setAnchorEl(null);
-  };
-
-  const handleLogout = async () => {
-    setAnchorEl(null);
-    router.push("/api/auth/signout");
-  };
-
-  const spotPriceColor = currentSpotPrice
-    ? currentSpotPrice.price_with_tax < 10
-      ? "green"
-      : currentSpotPrice.price_with_tax < 15
-        ? "yellow"
-        : currentSpotPrice.price_with_tax < 20
-          ? "orange"
-          : "red"
-    : "default";
-
-  const production = latestProduction
-    ? latestProduction.output_power_active / 1000
-    : 0;
-  const latestProductionColor = latestProduction
-    ? production < 1
-      ? "yellow"
-      : production < 2
-        ? "gold"
-        : production < 4
-          ? "orange"
-          : "volcano"
-    : "default";
-  const latestTemperatureColor = ruuviAir?.latestData?.temperature
-    ? ruuviAir.latestData.temperature < 0
-      ? "cyan"
-      : ruuviAir.latestData.temperature < 15
-        ? "green"
-        : ruuviAir.latestData.temperature < 25
-          ? "yellow"
-          : "red"
-    : "default";
-
-  const getPowerDirectionIcon = (power: number | null | undefined, isMobile: boolean) => {
-    if (power === null || power === undefined) {
-      return null;
-    }
-
-    if (isMobile) {
-      return power < 0 ? <ArrowUpwardIcon sx={{ fontSize: 16 }} /> : <ArrowDownwardIcon sx={{ fontSize: 16 }} />;
-    }
-
-    return power < 0 ? <ArrowUpwardIcon fontSize="small" /> : <ArrowDownwardIcon fontSize="small" />;
-  };
-
-  const accountMenu = (
-    <div>
-      <IconButton
-        size="large"
-        aria-label="account of current user"
-        aria-controls="menu-appbar"
-        aria-haspopup="true"
-        onClick={handleMenu}
-        color="inherit"
+function AccountMenu({
+  session,
+  households,
+}: {
+  session: Session | null;
+  households: HouseholdSelection | null;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!session)
+    return (
+      <Link
+        href="/api/auth/signin"
+        className="shrink-0 whitespace-nowrap rounded-md bg-white/10 px-3 py-1 text-sm font-semibold"
       >
-        <AccountCircle />
-      </IconButton>
-
-      <Menu
-        id="menu-appbar"
-        anchorEl={anchorEl}
-        anchorOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-        keepMounted
-        transformOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-        open={Boolean(anchorEl)}
-        onClose={handleClose}
+        Kirjaudu sisään
+      </Link>
+    );
+  const initial = (session.user?.name ?? session.user?.email ?? "?")
+    .slice(0, 1)
+    .toUpperCase();
+  const current = households?.households.find(
+    (h) => h.id === households.selectedId,
+  );
+  return (
+    <div className="relative shrink-0">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-sm font-semibold"
+        aria-label="Tili"
+        aria-expanded={open}
       >
-        <Box sx={{ px: 2, py: 1, maxWidth: 280 }}>
-          <Typography variant="subtitle2" noWrap>{session?.user?.name ?? session?.user?.email}</Typography>
-          {session?.user?.name && session.user.email && (
-            <Typography variant="body2" color="text.secondary" noWrap>{session.user.email}</Typography>
+        {initial}
+      </button>
+      {open && <div className="fixed inset-0 z-0" onClick={() => setOpen(false)} />}
+      {open && (
+        <div
+          className="absolute right-0 top-10 z-10 w-56 rounded-xl bg-[#262626] p-2 text-sm shadow-2xl ring-1 ring-white/10"
+          onClick={() => setOpen(false)}
+        >
+          <div className="px-2 py-1">
+            <div className="truncate font-semibold">
+              {session.user?.name ?? session.user?.email}
+            </div>
+            {session.user?.name && session.user.email && (
+              <div className="truncate text-xs text-gray-400">
+                {session.user.email}
+              </div>
+            )}
+            {current && (
+              <div className="truncate text-xs text-gray-400">
+                {current.name}:{" "}
+                {households?.role
+                  ? roleLabels[households.role]
+                  : "jaettu käyttö"}
+              </div>
+            )}
+            {households?.isInstanceAdmin && (
+              <div className="text-xs text-gray-400">
+                Järjestelmän ylläpitäjä
+              </div>
+            )}
+          </div>
+          {households && households.households.length > 1 && (
+            <>
+              <div className="px-2 pt-2 text-[10px] uppercase tracking-wide text-gray-500">
+                Kotitalous
+              </div>
+              {households.households.map((h) => (
+                <button
+                  key={h.id}
+                  onClick={() =>
+                    h.id !== households.selectedId && selectHousehold(h.id)
+                  }
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/10"
+                >
+                  {h.name}
+                  {h.id === households.selectedId && (
+                    <span className="text-sky-400">✓</span>
+                  )}
+                </button>
+              ))}
+            </>
           )}
-          {selectedHousehold && (
-            <Typography variant="body2" color="text.secondary" noWrap>
-              {selectedHousehold.name}: {householdSelection?.role ? roleLabels[householdSelection.role] : "jaettu käyttö"}
-            </Typography>
-          )}
-          {householdSelection?.isInstanceAdmin && (
-            <Typography variant="body2" color="text.secondary">Järjestelmän ylläpitäjä</Typography>
-          )}
-        </Box>
-        <Divider />
-        <MenuItem onClick={handleLogout}>Kirjaudu ulos</MenuItem>
-      </Menu>
+          <div className="my-1 border-t border-white/10" />
+          <Link
+            href="/settings"
+            className="block rounded-lg px-2 py-1.5 hover:bg-white/10"
+          >
+            Asetukset
+          </Link>
+          <Link
+            href="/api/auth/signout"
+            className="block rounded-lg px-2 py-1.5 hover:bg-white/10"
+          >
+            Kirjaudu ulos
+          </Link>
+        </div>
+      )}
     </div>
   );
+}
 
+function Stats({ live }: { live: Live }) {
   return (
-    <Box sx={{ flexGrow: 1 }}>
-      <AppBar position="static">
-        <Toolbar
-          sx={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "flex-start",
-            gap: 1,
-            py: 1,
-          }}
+    <>
+      {live.price && (
+        <Stat
+          href="/spotPrices/PT15M"
+          icon={<EuroIcon sx={iconSx} />}
+          value={fmt(live.price.value, 2)}
+          caption={`c/kWh · ${live.price.slot.slice(0, 5)}`}
+          color={live.price.color}
+        />
+      )}
+      {live.power && (
+        <Stat
+          href="/homewizard"
+          icon={<Phases phases={live.power.phases} />}
+          value={watts(live.power.total)}
+          caption={live.power.total < 0 ? "myynti" : "kulutus"}
+          color={live.power.total < 0 ? "#86efac" : "#f9a8d4"}
+          time={live.power.time}
+        />
+      )}
+      {live.solar && (
+        <Stat
+          href="/productions/solarman/PT15M"
+          icon={<SolarPowerIcon sx={iconSx} />}
+          value={watts(live.solar.watts)}
+          caption="aurinko"
+          color="#fcd34d"
+          time={live.solar.time}
+        />
+      )}
+      {live.main && (
+        <Stat
+          href={`/statistics/ruuvi/${live.main.id}`}
+          icon={<ThermostatIcon sx={iconSx} />}
+          value={`${fmt(live.main.temperature)}°`}
+          caption={live.main.name}
+          color={tempColor(live.main.temperature)}
+          time={live.main.time}
+        />
+      )}
+    </>
+  );
+}
+
+/* ---------- panel with every value and sensor ---------- */
+function Tile({
+  href,
+  label,
+  value,
+  sub,
+  color,
+  time,
+}: {
+  href: string;
+  label: string;
+  value: ReactNode;
+  sub?: ReactNode;
+  color: string;
+  time?: Time;
+}) {
+  const stale = time ? isStale(time) : false;
+  return (
+    <Link
+      href={href}
+      className="flex min-w-0 flex-col rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 hover:bg-white/10"
+    >
+      <span className="truncate text-[11px] text-gray-400">{label}</span>
+      <span
+        className={`text-lg font-semibold tabular-nums ${stale ? "opacity-40" : ""}`}
+        style={{ color }}
+      >
+        {value}
+      </span>
+      <span
+        className={`truncate text-[11px] ${stale ? "text-amber-400" : "text-gray-500"}`}
+      >
+        {stale && time ? age(time) : sub}
+      </span>
+    </Link>
+  );
+}
+
+export default function MenuAppBar(props: Props) {
+  const live = useLive(props);
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={bar}>
+      <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-1">
+        <div className="flex min-w-0 flex-1">
+          <Stats live={live} />
+        </div>
+        {props.session && (
+          <button
+            onClick={() => setOpen((o) => !o)}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-300 hover:bg-white/10"
+            aria-expanded={open}
+            aria-label="Näytä kaikki"
+          >
+            {open ? "▴" : "▾"}
+          </button>
+        )}
+        <AccountMenu
+          session={props.session}
+          households={props.householdSelection}
+        />
+      </div>
+      {open && <div className="fixed inset-0 z-0" onClick={() => setOpen(false)} />}
+      {open && (
+        <div
+          className="absolute inset-x-0 top-full z-10 max-h-[75vh] overflow-y-auto border-b border-white/10 bg-[#1b1b1b] p-3 shadow-2xl"
+          onClick={() => setOpen(false)}
         >
-          {/* Own full-width row (only with several households), so the
-              statistics below keep the whole width. */}
-          {session && households.length > 1 && (
-            <Box sx={{ flex: "1 0 100%", display: "flex", alignItems: "center", mb: -0.5 }}>
-              {/* Spacer as wide as the account icon keeps the selector centred on phones. */}
-              <Box sx={{ width: 48, flexShrink: 0, display: { xs: "block", md: "none" } }} />
-              <Box sx={{ flex: "1 1 auto", minWidth: 0, display: "flex", justifyContent: { xs: "center", md: "flex-start" } }}>
-              <Button
-                color="inherit"
-                size="small"
-                startIcon={<HomeIcon fontSize="small" />}
-                endIcon={<ArrowDropDownIcon />}
-                aria-label={`Kotitalous: ${selectedHousehold?.name ?? ""}. Vaihda kotitaloutta`}
-                aria-controls="menu-household"
-                aria-haspopup="true"
-                onClick={(event) => setHouseholdAnchorEl(event.currentTarget)}
-                sx={{ textTransform: "none", maxWidth: "100%", py: 0, minHeight: 28, opacity: 0.9 }}
-              >
-                <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {selectedHousehold?.name}
-                </Box>
-              </Button>
-              <Menu
-                id="menu-household"
-                anchorEl={householdAnchorEl}
-                anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-                transformOrigin={{ vertical: "top", horizontal: "left" }}
-                open={Boolean(householdAnchorEl)}
-                onClose={() => setHouseholdAnchorEl(null)}
-              >
-                {households.map((household) => (
-                  <MenuItem
-                    key={household.id}
-                    selected={household.id === selectedHousehold?.id}
-                    onClick={() => {
-                      setHouseholdAnchorEl(null);
-                      if (household.id !== selectedHousehold?.id) selectHousehold(household.id);
-                    }}
-                  >
-                    <ListItemIcon>{household.id === selectedHousehold?.id && <CheckIcon fontSize="small" />}</ListItemIcon>
-                    {household.name}
-                  </MenuItem>
-                ))}
-              </Menu>
-              </Box>
-              {/* The account icon moves here so the statistics below get the full width. */}
-              <Box sx={{ flexShrink: 0 }}>{accountMenu}</Box>
-            </Box>
-          )}
-
-          <Box
-            sx={{
-              flex: "1 1 0",
-              minWidth: 0,
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 1,
-              justifyContent: {
-                xs: "center",
-                md: "flex-start",
-              },
-              alignItems: "flex-start",
-            }}
-          >
-            {currentSpotPrice && (
-              <Box
-                sx={{
-                  flex: { xs: "1 1 calc(33.333% - 8px)", sm: "0 0 auto" },
-                  minWidth: { xs: 92, sm: "auto" },
-                  display: "flex",
-                  justifyContent: "center",
-                }}
-              >
-                <Box sx={{ userSelect: "none" }}>
-                  <Tag color={spotPriceColor}>
-                    <Stack direction="row" alignItems="center" gap={1}>
-                      <EuroIcon fontSize="small" />
-                      <Tooltip
-                        placement={"left"}
-                        title={`${formatNumberToFI(currentSpotPrice.price) ?? "0"
-                          } c/kWh`}
-                        trigger={"click"}
-                      >
-                        <Typography variant="body1">
-                          {formatNumberToFI(currentSpotPrice.price_with_tax)} c/kWh
-                        </Typography>
-                      </Tooltip>
-                    </Stack>
-                  </Tag>
-                  <Box
-                    sx={{
-                      fontStyle: "italic",
-                      color: "gray",
-                      whiteSpace: "nowrap",
-                      fontSize: 12,
-                      textAlign: "center",
-                    }}
-                  >
-                    {dateToShortSpotTimeString(
-                      currentSpotPrice.time,
-                      TimePeriod.PT15M
-                    )}
-                  </Box>
-                </Box>
-              </Box>
+          <div className="mx-auto grid max-w-5xl grid-cols-2 gap-2 sm:grid-cols-4">
+            {live.price && (
+              <Tile
+                href="/spotPrices/PT15M"
+                label={`Spot ${live.price.slot}`}
+                value={`${fmt(live.price.value, 2)} c`}
+                sub={`alv 0 % ${fmt(live.price.noVat, 2)}`}
+                color={live.price.color}
+              />
             )}
-
-            {hasSolarman && latestProduction && (
-              <Box
-                sx={{
-                  flex: { xs: "1 1 calc(33.333% - 8px)", sm: "0 0 auto" },
-                  minWidth: { xs: 92, sm: "auto" },
-                  display: "flex",
-                  justifyContent: "center",
-                }}
-              >
-                <Box
-                  onClick={() =>
-                    router.push(`/productions/solarman/${TimePeriod.PT15M}`)
-                  }
-                  sx={{ cursor: "pointer", userSelect: "none" }}
-                >
-                  <Tag color={latestProductionColor}>
-                    <Stack direction="row" alignItems="center" gap={1}>
-                      <SolarPowerIcon fontSize="small" />
-                      <Typography variant="body1">
-                        {kwhOrWattsString(latestProduction.output_power_active)}
-                      </Typography>
-                    </Stack>
-                  </Tag>
-                  <Box
-                    sx={{
-                      fontStyle: "italic",
-                      color: "gray",
-                      whiteSpace: "nowrap",
-                      fontSize: 12,
-                      textAlign: "center",
-                    }}
-                  >
-                    {getRelativeTimeStamp(latestProduction.time)}
-                  </Box>
-                </Box>
-              </Box>
+            {live.power && (
+              <Tile
+                href="/homewizard"
+                label="Kulutus nyt"
+                value={watts(live.power.total)}
+                sub={age(live.power.time)}
+                color="#f9a8d4"
+                time={live.power.time}
+              />
             )}
-
-            {hasRuuvi && ruuviAir && ruuviAir.latestData && (
-              <Box
-                sx={{
-                  flex: { xs: "1 1 calc(33.333% - 8px)", sm: "0 0 auto" },
-                  minWidth: { xs: 92, sm: "auto" },
-                  display: "flex",
-                  justifyContent: "center",
-                }}
-              >
-                <Box
-                  onClick={() => router.push("/statistics/ruuvi")}
-                  sx={{ cursor: "pointer", userSelect: "none" }}
-                >
-                  <Tag color={latestTemperatureColor}>
-                    <Stack direction="row" alignItems="center" gap={1}>
-                      <ThermostatIcon fontSize="small" />
-                      <Typography variant="body1">
-                        {getTemperatureC(
-                          ruuviAir.latestData.temperature ?? undefined
-                        )}
-                      </Typography>
-                    </Stack>
-                  </Tag>
-                  <Box
-                    sx={{
-                      fontStyle: "italic",
-                      color: "gray",
-                      whiteSpace: "nowrap",
-                      fontSize: 12,
-                      textAlign: "center",
-                    }}
-                  >
-                    {getRelativeTimeStamp(ruuviAir.latestData.time)}
-                  </Box>
-                </Box>
-              </Box>
+            {live.power?.phases.map((p, i) => (
+              <Tile
+                key={i}
+                href="/homewizard"
+                label={`Vaihe L${i + 1}`}
+                value={watts(p)}
+                color={p < 0 ? "#86efac" : "#f9a8d4"}
+                time={live.power!.time}
+              />
+            ))}
+            {live.solar && (
+              <Tile
+                href="/productions/solarman/PT15M"
+                label="Aurinko"
+                value={watts(live.solar.watts)}
+                sub={age(live.solar.time)}
+                color="#fcd34d"
+                time={live.solar.time}
+              />
             )}
-
-            {hasHomewizard && homewizardData && (
-              <>
-                {/* Mobile: compact 4-item row */}
-                <Box
-                  onClick={() => router.push("/homewizard")}
-                  sx={{
-                    display: { xs: "flex", sm: "none" },
-                    width: "100%",
-                    gap: 0.5,
-                    justifyContent: "center",
-                    alignItems: "flex-start",
-                  }}
-                >
-                  <Box
-                    sx={{
-                      flex: "1 1 0",
-                      minWidth: 0,
-                      display: "flex",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Box sx={{ cursor: "pointer", userSelect: "none" }}>
-                      <Tag color={getTagColorForWatts(homewizardData.power_l1_w)}>
-                        <Stack direction="row" alignItems="center" gap={0.5}>
-                          {getPowerDirectionIcon(homewizardData.power_l1_w, true)}
-                          <Typography variant="body2">
-                            {wattsString(homewizardData.power_l1_w)}
-                          </Typography>
-                        </Stack>
-                      </Tag>
-                      <Box
-                        sx={{
-                          fontStyle: "italic",
-                          color: "gray",
-                          whiteSpace: "nowrap",
-                          fontSize: 11,
-                          textAlign: "center",
-                        }}
-                      >
-                        L1
-                      </Box>
-                    </Box>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      flex: "1 1 0",
-                      minWidth: 0,
-                      display: "flex",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Box sx={{ cursor: "pointer", userSelect: "none" }}>
-                      <Tag color={getTagColorForWatts(homewizardData.power_l2_w)}>
-                        <Stack direction="row" alignItems="center" gap={0.5}>
-                          {getPowerDirectionIcon(homewizardData.power_l2_w, true)}
-                          <Typography variant="body2">
-                            {wattsString(homewizardData.power_l2_w)}
-                          </Typography>
-                        </Stack>
-                      </Tag>
-                      <Box
-                        sx={{
-                          fontStyle: "italic",
-                          color: "gray",
-                          whiteSpace: "nowrap",
-                          fontSize: 11,
-                          textAlign: "center",
-                        }}
-                      >
-                        L2
-                      </Box>
-                    </Box>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      flex: "1 1 0",
-                      minWidth: 0,
-                      display: "flex",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Box sx={{ cursor: "pointer", userSelect: "none" }}>
-                      <Tag color={getTagColorForWatts(homewizardData.power_l3_w)}>
-                        <Stack direction="row" alignItems="center" gap={0.5}>
-                          {getPowerDirectionIcon(homewizardData.power_l3_w, true)}
-                          <Typography variant="body2">
-                            {wattsString(homewizardData.power_l3_w)}
-                          </Typography>
-                        </Stack>
-                      </Tag>
-                      <Box
-                        sx={{
-                          fontStyle: "italic",
-                          color: "gray",
-                          whiteSpace: "nowrap",
-                          fontSize: 11,
-                          textAlign: "center",
-                        }}
-                      >
-                        L3
-                      </Box>
-                    </Box>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      flex: "1 1 0",
-                      minWidth: 0,
-                      display: "flex",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Box sx={{ cursor: "pointer", userSelect: "none" }}>
-                      <Tag color={getColorForTotalPower(homewizardData.power_w)}>
-                        <Stack direction="row" alignItems="center" gap={0.5}>
-                          {getPowerDirectionIcon(homewizardData.power_w, true)}
-                          <Typography variant="body2">
-                            {wattsString(homewizardData.power_w)}
-                          </Typography>
-                        </Stack>
-                      </Tag>
-                      <Box
-                        sx={{
-                          fontStyle: "italic",
-                          color: "gray",
-                          whiteSpace: "nowrap",
-                          fontSize: 11,
-                          textAlign: "center",
-                        }}
-                      >
-                        {getRelativeTimeStamp(homewizardData.timestamp)}
-                      </Box>
-                    </Box>
-                  </Box>
-                </Box>
-
-                {/* Desktop/tablet: separate items */}
-                <Box
-                  onClick={() => router.push("/homewizard")}
-                  sx={{
-                    display: { xs: "none", sm: "flex" },
-                    flex: "0 0 auto",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Box sx={{ cursor: "pointer", userSelect: "none" }}>
-                    <Tag color={getTagColorForWatts(homewizardData.power_l1_w)}>
-                      <Stack direction="row" alignItems="center" gap={1}>
-                        {getPowerDirectionIcon(homewizardData.power_l1_w, false)}
-                        <Typography variant="body1">
-                          {kwhOrWattsShortString(homewizardData.power_l1_w)}
-                        </Typography>
-                      </Stack>
-                    </Tag>
-                    <Box
-                      sx={{
-                        fontStyle: "italic",
-                        color: "gray",
-                        whiteSpace: "nowrap",
-                        fontSize: 12,
-                        textAlign: "center",
-                      }}
-                    >
-                      L1
-                    </Box>
-                  </Box>
-                </Box>
-
-                <Box
-                  sx={{
-                    display: { xs: "none", sm: "flex" },
-                    flex: "0 0 auto",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Box sx={{ cursor: "pointer", userSelect: "none" }}>
-                    <Tag color={getTagColorForWatts(homewizardData.power_l2_w)}>
-                      <Stack direction="row" alignItems="center" gap={1}>
-                        {getPowerDirectionIcon(homewizardData.power_l2_w, false)}
-                        <Typography variant="body1">
-                          {kwhOrWattsShortString(homewizardData.power_l2_w)}
-                        </Typography>
-                      </Stack>
-                    </Tag>
-                    <Box
-                      sx={{
-                        fontStyle: "italic",
-                        color: "gray",
-                        whiteSpace: "nowrap",
-                        fontSize: 12,
-                        textAlign: "center",
-                      }}
-                    >
-                      L2
-                    </Box>
-                  </Box>
-                </Box>
-
-                <Box
-                  sx={{
-                    display: { xs: "none", sm: "flex" },
-                    flex: "0 0 auto",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Box sx={{ cursor: "pointer", userSelect: "none" }}>
-                    <Tag color={getTagColorForWatts(homewizardData.power_l3_w)}>
-                      <Stack direction="row" alignItems="center" gap={1}>
-                        {getPowerDirectionIcon(homewizardData.power_l3_w, false)}
-                        <Typography variant="body1">
-                          {kwhOrWattsShortString(homewizardData.power_l3_w)}
-                        </Typography>
-                      </Stack>
-                    </Tag>
-                    <Box
-                      sx={{
-                        fontStyle: "italic",
-                        color: "gray",
-                        whiteSpace: "nowrap",
-                        fontSize: 12,
-                        textAlign: "center",
-                      }}
-                    >
-                      L3
-                    </Box>
-                  </Box>
-                </Box>
-
-                <Box
-                  sx={{
-                    display: { xs: "none", sm: "flex" },
-                    flex: "0 0 auto",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Box sx={{ userSelect: "none" }}>
-                    <Tag
-                      color={getColorForTotalPower(homewizardData.power_w)}
-                      variant="outlined"
-                    >
-                      <Stack direction="row" alignItems="center" gap={1}>
-                        <Typography variant="body1">
-                          {getPowerDirectionIcon(homewizardData.power_w, false)}{" "}
-                          {kwhOrWattsString(homewizardData.power_w)}
-                        </Typography>
-                      </Stack>
-                    </Tag>
-                  </Box>
-                </Box>
-              </>
-            )}
-          </Box>
-
-          <Box
-            sx={{
-              flex: "0 0 auto",
-              ml: "auto",
-              display: "flex",
-              alignItems: "center",
-              alignSelf: "flex-start",
-            }}
-          >
-            {!session && (
-              <Link
-                href={session ? "/api/auth/signout" : "/api/auth/signin"}
-                className="rounded-md bg-white/10 px-5 py-1 font-semibold no-underline transition hover:bg-white/20"
-              >
-                {session ? "Kirjaudu ulos" : "Kirjaudu sisään"}
-              </Link>
-            )}
-
-            {session && households.length <= 1 && accountMenu}
-          </Box>
-        </Toolbar>
-      </AppBar>
-    </Box>
+            {live.sensors.map((s) => (
+              <Tile
+                key={s.id}
+                href={`/statistics/ruuvi/${s.id}`}
+                label={s.name}
+                value={`${fmt(s.temperature)} °C`}
+                sub={`${s.humidity != null ? `${fmt(s.humidity, 0)} % · ` : ""}${age(s.time)}`}
+                color={tempColor(s.temperature)}
+                time={s.time}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

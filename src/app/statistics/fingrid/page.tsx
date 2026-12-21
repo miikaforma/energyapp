@@ -22,16 +22,16 @@ export default function FingridStatistics() {
   const hours = forecastHours(series, dayjs());
 
   return (
-    <div className="flex flex-col gap-4 pb-8" style={{ width: "calc(100vw - 32px)", maxWidth: 1024 }}>
+    <div className="flex flex-col gap-3 pb-8" style={{ width: "calc(100vw - 32px)", maxWidth: 1024 }}>
       {now ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-2">
           <FingridNowCard now={now} />
           <FingridProductionMix now={now} />
         </div>
       ) : (
         <p className="text-gray-400">Fingridin reaaliaikaisia tietoja ei ole saatavilla.</p>
       )}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-3">
         <div className="md:col-span-2">
           <FingridForecastChart hours={hours} />
         </div>

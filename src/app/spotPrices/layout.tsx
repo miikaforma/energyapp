@@ -13,7 +13,7 @@ export default function SpotPricesLayout({
 }) {
   return (
     <main className="flex min-h-screen-nhf flex-col items-center justify-center app-main-background text-white">
-      <div className="container flex flex-col items-center justify-center gap-2 px-4 py-16 ">
+      <div className="container flex flex-col items-center justify-center gap-2 px-4 pt-4 pb-6 sm:py-10 ">
         <div className="text-center">
           <SpotPriceNavigation />
         </div>

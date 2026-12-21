@@ -6,7 +6,7 @@ import { type FingridNow } from "@energyapp/utils/fingridOverview";
 
 ChartJS.register(ArcElement);
 
-export const fingridCard = "rounded-2xl bg-white/5 p-4 text-left ring-1 ring-white/10";
+export const fingridCard = "rounded-2xl bg-white/5 p-3 text-left ring-1 ring-white/10 sm:p-4";
 export const formatMW = (value: number) => `${Math.round(value).toLocaleString("fi-FI")} MW`;
 export const formatPercent = (share: number) => `${Math.round(share * 100)} %`;
 

@@ -187,7 +187,7 @@ export default function RuuviDetailsPage() {
   const metrics = measuredMetrics(series, latest);
 
   return (
-    <div className="mx-auto flex flex-col gap-4 pb-24" style={{ width: "calc(100vw - 32px)", maxWidth: 1024 }}>
+    <div className="mx-auto flex flex-col gap-3 pb-24" style={{ width: "calc(100vw - 32px)", maxWidth: 1024 }}>
       <Header deviceId={deviceId} name={device?.accessName} picture={getPictureUrl(device?.customData)} latest={live} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PeriodBar

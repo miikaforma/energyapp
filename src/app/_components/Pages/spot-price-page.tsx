@@ -173,7 +173,7 @@ function PeriodSpotPricePage({ timePeriod }: SpotPricePageProps) {
   };
 
   return (
-    <div className="mx-auto flex flex-col gap-4 pb-8 text-white" style={{ width: "calc(100vw - 32px)", maxWidth: 896 }}>
+    <div className="mx-auto flex flex-col gap-3 pb-8 text-white" style={{ width: "calc(100vw - 32px)", maxWidth: 896 }}>
       <div className="flex justify-center">{picker()}</div>
       {isLoading ? (
         <div className="py-8 text-center text-gray-400">Ladataan…</div>
@@ -181,7 +181,7 @@ function PeriodSpotPricePage({ timePeriod }: SpotPricePageProps) {
         <div className="py-8 text-center text-gray-400">Valitulle aikavälille ei löytynyt hintoja.</div>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <PeriodSummary prices={prices} kind={kind} title={title} now={now} />
             <PeriodBars prices={prices} kind={kind} now={now} />
           </div>

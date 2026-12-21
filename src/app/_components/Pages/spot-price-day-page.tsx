@@ -79,8 +79,8 @@ export default function SpotPriceDayPage({ timePeriod }: { timePeriod: TimePerio
   const hasTomorrow = slots.some((s) => s.time.isSame(today.add(1, "day"), "day"));
 
   return (
-    <div className="mx-auto flex flex-col gap-4 pb-8 text-white" style={{ width: "calc(100vw - 32px)", maxWidth: 896 }}>
-      <div className="flex flex-col items-center gap-2">
+    <div className="mx-auto flex flex-col gap-3 pb-8 text-white" style={{ width: "calc(100vw - 32px)", maxWidth: 896 }}>
+      <div className="flex flex-wrap items-start justify-center gap-x-2">
         <PeriodBar
           value={quick}
           onChange={(v) => setDate(v === "yesterday" ? today.subtract(1, "day") : v === "tomorrow" ? today.add(1, "day") : today)}
@@ -90,7 +90,7 @@ export default function SpotPriceDayPage({ timePeriod }: { timePeriod: TimePerio
             { value: "tomorrow", label: "Huomenna" },
           ]}
         />
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-center gap-2">
           <DayDatePicker value={date} onChange={(d) => d && setDate(d)} disabledNextDays={1} minDate={priceRange?.min} />
           {scheduleDevices && scheduleDevices.length > 0 && (
             <Button icon={<CalendarOutlined />} onClick={() => router.push("/consumptions/shelly/schedule")}>
@@ -107,7 +107,7 @@ export default function SpotPriceDayPage({ timePeriod }: { timePeriod: TimePerio
           ]}
         />
         {view === "full" && (
-          <div className="text-center text-xs text-gray-400">
+          <div className="w-full text-center text-xs text-gray-400">
             {useContracts ? "Laskettu sopimuksesi mukaan" : "Laskettu omilla hinta-asetuksillasi"}
             {settingsPriced && " (ajoille ilman sopimusta omilla asetuksilla)"} ·{" "}
             <Link href="/settings/spotPrices" className="text-sky-300">

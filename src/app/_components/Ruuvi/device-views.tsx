@@ -30,7 +30,7 @@ import {
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
 
-export const ruuviCard = "rounded-2xl bg-white/5 p-4 text-left ring-1 ring-white/10";
+export const ruuviCard = "rounded-2xl bg-white/5 p-3 text-left ring-1 ring-white/10 sm:p-4";
 
 type ViewProps = { series: RuuviSeries; latest: RuuviLatest; metrics: Metric[] };
 
@@ -112,7 +112,7 @@ export function DashboardView({ series, latest, metrics }: ViewProps) {
   const metric = metrics.find((m) => m.key === selected) ?? metrics[0];
   const stats = metric ? pointStats(series[metric.key]) : undefined;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {withoutBattery(metrics).map((m) => {
           const active = m.key === metric?.key;

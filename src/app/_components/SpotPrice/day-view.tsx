@@ -31,7 +31,7 @@ import {
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
 
 export const spotCard =
-  "rounded-2xl bg-white/5 p-4 text-left ring-1 ring-white/10";
+  "rounded-2xl bg-white/5 p-3 text-left ring-1 ring-white/10 sm:p-4";
 
 const priceName = (view: PriceView) =>
   view === "full" ? "sähkön hinta" : "spot-hinta";
@@ -332,17 +332,15 @@ export function CheapestTimes({
       <div className="mb-2 text-sm text-gray-300">Halvimmat ajat</div>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         {windows.map(({ h, w }) => (
-          <div key={h} className="rounded-xl bg-white/5 p-3">
-            <div className="text-xs text-gray-400">{h} h</div>
-            <div className="font-semibold">
-              {dayName(w.start, now)} {w.start.format("HH:mm")}–
-              {w.end.format("HH:mm")}
+          <div key={h} className="rounded-xl bg-white/5 px-3 py-2">
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="text-gray-400">{h} h</span>
+              <span className="tabular-nums" style={{ color: priceLevel(w.avg, view).color }}>
+                ka. {formatPrice(w.avg)}
+              </span>
             </div>
-            <div
-              className="text-sm tabular-nums"
-              style={{ color: priceLevel(w.avg, view).color }}
-            >
-              ka. {formatPrice(w.avg)} c/kWh
+            <div className="whitespace-nowrap text-sm font-semibold">
+              {dayName(w.start, now)} {w.start.format("HH:mm")}–{w.end.format("HH:mm")}
             </div>
           </div>
         ))}

@@ -77,7 +77,7 @@ export default function PeriodBar({
           }
           return { value: option.value, label: text, icon: option.icon };
         })}
-        style={{ marginBottom: 12, maxWidth: scroll ? "none" : "100%", ...style }}
+        style={{ marginBottom: 8, maxWidth: scroll ? "none" : "100%", ...style }}
       />
     </div>
   );

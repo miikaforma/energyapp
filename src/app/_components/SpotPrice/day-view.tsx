@@ -1,5 +1,6 @@
 "use client";
 
+import usePriceLevel from "@energyapp/app/_hooks/usePriceLevel";
 // The parts of the spot price day view (Tunti / 15 min).
 import { useState } from "react";
 import dayjs, { type Dayjs } from "dayjs";
@@ -22,7 +23,6 @@ import {
   groupSlots,
   helsinkiDay,
   mostExpensive,
-  priceLevel,
   slotValue,
   type PriceSlot,
   type PriceView,
@@ -93,6 +93,7 @@ export function NowCard({
   view: PriceView;
   now: Dayjs;
 }) {
+  const priceLevel = usePriceLevel();
   const next = slots[slots.indexOf(current) + 1];
   const todayAvg = average(
     slots.filter((s) => helsinkiDay(s.time) === helsinkiDay(now)),
@@ -160,6 +161,7 @@ export function DayCard({
   date: Dayjs;
   view: PriceView;
 }) {
+  const priceLevel = usePriceLevel();
   const avg = average(slots, view);
   const low = cheapest(slots, view);
   const high = mostExpensive(slots, view);
@@ -235,6 +237,7 @@ export function PriceBars({
   view: PriceView;
   now: Dayjs;
 }) {
+  const priceLevel = usePriceLevel();
   const currentIndex = current ? slots.indexOf(current) : -1;
   const options: ChartOptions<"bar"> = {
     responsive: true,
@@ -318,6 +321,7 @@ export function CheapestTimes({
   view: PriceView;
   now: Dayjs;
 }) {
+  const priceLevel = usePriceLevel();
   const windows = [1, 2, 3, 4].flatMap((h) => {
     const w = cheapestWindow(slots, h, minutes, view, now);
     return w ? [{ h, w }] : [];
@@ -361,6 +365,7 @@ export function SlotList({
   now: Dayjs;
   extraFrom?: Dayjs;
 }) {
+  const priceLevel = usePriceLevel();
   const [showPast, setShowPast] = useState(false);
   const [open, setOpen] = useState<number | undefined>();
   const values = slots.map((s) => slotValue(s, view));

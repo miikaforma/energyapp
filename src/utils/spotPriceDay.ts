@@ -2,7 +2,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import "dayjs/locale/fi";
-import { type ISettings } from "@energyapp/shared/interfaces";
+import { type ISettings, type PriceThresholds } from "@energyapp/shared/interfaces";
 import { calculateContractPrice, calculateSettingsPrice, contractPriceParts, findContractAt, settingsPriceParts, type PricePart, type PricingContract } from "./contractPrice";
 
 dayjs.extend(utc);
@@ -62,8 +62,11 @@ export const toPriceSlots = (
 export const slotValue = (slot: PriceSlot, view: PriceView) => (view === "full" ? slot.full : slot.spot);
 
 /** Colour steps: the old "Sähkön hinta" column for full prices, the "Spot-hinta" column for spot. */
-export const priceLevel = (value: number, view: PriceView) => {
-  const [cheap, fair, high] = view === "full" ? [15, 20, 30] : [10, 15, 20];
+export const DEFAULT_PRICE_THRESHOLDS: PriceThresholds = { full: [15, 20, 30], spot: [10, 15, 20] };
+
+/** The colour and word for a price; `thresholds` from the user's settings. */
+export const priceLevel = (value: number, view: PriceView, thresholds: PriceThresholds = DEFAULT_PRICE_THRESHOLDS) => {
+  const [cheap, fair, high] = thresholds[view];
   if (value < cheap) return { color: "#22c55e", text: "Halpa" };
   if (value < fair) return { color: "#eab308", text: "Kohtuullinen" };
   if (value < high) return { color: "#f97316", text: "Kallis" };

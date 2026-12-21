@@ -18,6 +18,8 @@ import {
   usesMargin,
 } from "@energyapp/app/_components/Contracts/contract-display";
 import { api } from "@energyapp/trpc/react";
+import { type PriceThresholdLimits } from "@energyapp/shared/interfaces";
+import { DEFAULT_PRICE_THRESHOLDS } from "@energyapp/utils/spotPriceDay";
 
 const card = "w-full rounded-2xl bg-white/5 p-4 text-left ring-1 ring-white/10";
 const cKWh = <span>c/kWh</span>;
@@ -105,12 +107,68 @@ function CurrentContract() {
   );
 }
 
+const LEVELS = [
+  { color: "#22c55e", text: "Halpa alle" },
+  { color: "#eab308", text: "Kohtuullinen alle" },
+  { color: "#f97316", text: "Kallis alle" },
+] as const;
+
+/** Colour limits for one price kind; a limit can't go below the one before it. */
+function ThresholdRow({
+  title,
+  value,
+  fallback,
+  onChange,
+}: {
+  title: string;
+  value: PriceThresholdLimits;
+  fallback: PriceThresholdLimits;
+  onChange: (value: PriceThresholdLimits) => void;
+}) {
+  const set = (i: number, v: number | null) => {
+    const next = [...value] as PriceThresholdLimits;
+    next[i] = v ?? fallback[i]!;
+    // Keep the limits in order.
+    for (let j = 1; j < 3; j++) if (next[j]! < next[j - 1]!) next[j] = next[j - 1]!;
+    onChange(next);
+  };
+  return (
+    <div className="mb-4">
+      <div className="mb-2 font-medium">{title}</div>
+      <div className="flex flex-col gap-2">
+        {LEVELS.map((level, i) => (
+          <div key={level.text} className="flex items-center gap-3 text-sm">
+            <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: level.color }} />
+            <span className="w-36 text-gray-300">{level.text}</span>
+            <InputNumber
+              size="small"
+              value={value[i]}
+              min={i === 0 ? -100 : value[i - 1]}
+              step={1}
+              decimalSeparator=","
+              precision={2}
+              suffix={cKWh}
+              onChange={(v) => set(i, v)}
+              style={{ width: 140 }}
+            />
+          </div>
+        ))}
+        <div className="flex items-center gap-3 text-sm">
+          <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: "#ef4444" }} />
+          <span className="text-gray-300">Erittäin kallis siitä ylöspäin</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SpotPriceSettings() {
   const { status } = useSession();
   const signedIn = status === "authenticated";
   const settingsStore = useSettingsStore();
   const settings = settingsStore.settings;
   const priceSource = settings.priceSource ?? "contract";
+  const thresholds = settings.priceThresholds ?? DEFAULT_PRICE_THRESHOLDS;
   const { form, validator, initialValues } = useSettingsForm(settings);
   const snackBarOpen = useRef<() => void | null>(null);
   const nightTransfer = Form.useWatch("nightTransfer", form);
@@ -261,6 +319,28 @@ export default function SpotPriceSettings() {
           }
         </Form.Item>
       </Form>
+      <Section
+        title="Hintojen värit"
+        description="Rajat, joilla tuntihinnat ja keskihinnat väritetään. Sähkön hintaa käytetään Tunti- ja 15 min -näkymän sähkön hinnalle, spot-hintaa spot-näkymälle ja Päivä-, Kuukausi- ja Vuosinäkymille."
+      >
+        <ThresholdRow
+          title="Sähkön hinta"
+          value={thresholds.full}
+          fallback={DEFAULT_PRICE_THRESHOLDS.full}
+          onChange={(full) => settingsStore.setSettings({ ...settings, priceThresholds: { ...thresholds, full } })}
+        />
+        <ThresholdRow
+          title="Spot-hinta (sis. alv)"
+          value={thresholds.spot}
+          fallback={DEFAULT_PRICE_THRESHOLDS.spot}
+          onChange={(spot) => settingsStore.setSettings({ ...settings, priceThresholds: { ...thresholds, spot } })}
+        />
+        {settings.priceThresholds && (
+          <Button size="small" onClick={() => settingsStore.setSettings({ ...settings, priceThresholds: undefined })}>
+            Palauta oletukset
+          </Button>
+        )}
+      </Section>
       <SimpleSnackbar clickHandler={snackBarOpen as MutableRefObject<() => void | null>}>
         {"Asetukset tallennettu onnistuneesti!"}
       </SimpleSnackbar>

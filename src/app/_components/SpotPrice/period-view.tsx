@@ -1,5 +1,6 @@
 "use client";
 
+import usePriceLevel from "@energyapp/app/_hooks/usePriceLevel";
 import { Bar } from "react-chartjs-2";
 import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip, type ChartOptions } from "chart.js";
 import dayjs, { type Dayjs } from "dayjs";
@@ -7,7 +8,7 @@ import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import "dayjs/locale/fi";
 import { TimePeriod } from "@energyapp/shared/enums";
-import { formatPrice, priceLevel } from "@energyapp/utils/spotPriceDay";
+import { formatPrice } from "@energyapp/utils/spotPriceDay";
 import { spotCard } from "./day-view";
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip);
@@ -53,6 +54,7 @@ export function PeriodSummary({
   title: string;
   now: Dayjs;
 }) {
+  const priceLevel = usePriceLevel();
   if (prices.length === 0) return null;
   const avgWithTax = prices.reduce((a, p) => a + p.withTax, 0) / prices.length;
   const avgNoTax = prices.reduce((a, p) => a + p.noTax, 0) / prices.length;
@@ -93,6 +95,7 @@ export function PeriodSummary({
 }
 
 export function PeriodBars({ prices, kind, now }: { prices: PeriodPrice[]; kind: PeriodKind; now: Dayjs }) {
+  const priceLevel = usePriceLevel();
   const options: ChartOptions<"bar"> = {
     responsive: true,
     maintainAspectRatio: false,
@@ -162,6 +165,7 @@ export function PeriodBars({ prices, kind, now }: { prices: PeriodPrice[]; kind:
 }
 
 export function PeriodList({ prices, kind, now }: { prices: PeriodPrice[]; kind: PeriodKind; now: Dayjs }) {
+  const priceLevel = usePriceLevel();
   if (prices.length === 0) return null;
   const sorted = [...prices].sort(byWithTax);
   const low = sorted[0];

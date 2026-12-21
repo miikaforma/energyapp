@@ -28,7 +28,12 @@ export interface ISettings {
     priceSource?: "contract" | "settings";
     /** The spot price day view shows the electricity price ("full", the default) or the spot price. */
     dayPriceView?: "full" | "spot";
+    /** Colour limits, c/kWh: below the 1st green, 2nd yellow, 3rd orange, otherwise red. */
+    priceThresholds?: PriceThresholds;
 }
+
+export type PriceThresholdLimits = [number, number, number];
+export type PriceThresholds = { full: PriceThresholdLimits; spot: PriceThresholdLimits };
 
 export interface ISpotPriceResponse {
     timePeriod: TimePeriod;

@@ -26,7 +26,7 @@ const zodDay = z.custom<Dayjs>(
 const zodTimePeriod = z.nativeEnum(TimePeriod);
 
 // SOLARMAN data sources are plants: their accessId is the plant_id.
-const accessiblePlantIds = async (ctx: IContext): Promise<number[]> =>
+export const accessiblePlantIds = async (ctx: IContext): Promise<number[]> =>
   (await listAccessible(ctx.db, ctx.session?.user?.id ?? "", "SOLARMAN", "VIEW", ctx.selectedHouseholdId))
     .map(Number)
     .filter(Number.isInteger);

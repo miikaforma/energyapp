@@ -5,6 +5,7 @@ import { melcloudRouter } from "@energyapp/server/api/routers/melcloud";
 import { datahubRouter } from "@energyapp/server/api/routers/datahub";
 import { homewizardRouter } from "@energyapp/server/api/routers/homewizard";
 import { cbaseRouter } from "@energyapp/server/api/routers/cbase";
+import { pvForecastRouter } from "@energyapp/server/api/routers/pvForecast";
 import { solarmanRouter } from "@energyapp/server/api/routers/solarman";
 import { fingridRouter } from "@energyapp/server/api/routers/fingrid";
 import { shellyRouter } from "@energyapp/server/api/routers/shelly";
@@ -29,6 +30,7 @@ export const appRouter = createTRPCRouter({
   melCloud: melcloudRouter,
   datahub: datahubRouter,
   cbase: cbaseRouter,
+  pvForecast: pvForecastRouter,
   solarman: solarmanRouter,
   fingrid: fingridRouter,
   shelly: shellyRouter,

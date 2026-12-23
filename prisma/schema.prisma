@@ -382,6 +382,45 @@ model cbase_pv_forecast {
   pv_eta               Float?
 }
 
+/// This is a hypertable and requires additional setup for migrations. Written by the PVForecast service.
+model pv_forecast_history {
+  time               DateTime  @db.Timestamptz(6)
+  issued_at          DateTime  @db.Timestamptz(6)
+  power_w            Float     @db.Real
+  source             String
+  model_run_at       DateTime? @db.Timestamptz(6)
+  ghi                Float     @db.Real
+  dni                Float     @db.Real
+  dhi                Float     @db.Real
+  panel_irradiance   Float     @db.Real
+  temperature        Float     @db.Real
+  module_temperature Float     @db.Real
+  wind               Float     @db.Real
+  cloud_cover        Float?    @db.Real
+  albedo             Float     @db.Real
+
+  @@id([time, issued_at])
+  @@index([time(sort: Desc)])
+}
+
+/// The newest forecast for each 15 minutes; `time` is the start of the interval.
+model pv_forecast_latest {
+  time               DateTime  @id @db.Timestamptz(6)
+  issued_at          DateTime  @db.Timestamptz(6)
+  power_w            Float     @db.Real
+  source             String
+  model_run_at       DateTime? @db.Timestamptz(6)
+  ghi                Float     @db.Real
+  dni                Float     @db.Real
+  dhi                Float     @db.Real
+  panel_irradiance   Float     @db.Real
+  temperature        Float     @db.Real
+  module_temperature Float     @db.Real
+  wind               Float     @db.Real
+  cloud_cover        Float?    @db.Real
+  albedo             Float     @db.Real
+}
+
 model fingrid_latest_data {
   dataset_id      Float     @id
   modified_at_utc DateTime? @db.Timestamp(6)
@@ -1187,6 +1226,16 @@ view solarman_production_total {
   production                Float
 
   @@unique([plant_id, device_id])
+}
+
+view pv_forecast_hourly {
+  time        DateTime @unique @db.Timestamptz(6)
+  issued_at   DateTime @db.Timestamptz(6)
+  power_w     Float    @db.Real
+  energy_kwh  Float    @db.Real
+  ghi         Float    @db.Real
+  temperature Float    @db.Real
+  cloud_cover Float?   @db.Real
 }
 
 view homewizard_pt15m {

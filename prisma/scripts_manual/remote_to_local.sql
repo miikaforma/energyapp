@@ -24,6 +24,7 @@ GRANT SELECT ON TABLE public.shelly_historical_consumption_data TO remote_sync_r
 GRANT SELECT ON TABLE public.shelly_historical_data TO remote_sync_reader;
 GRANT SELECT ON TABLE public.solarman_inverter_data TO remote_sync_reader;
 GRANT SELECT ON TABLE public.homewizard_measurements TO remote_sync_reader;
+GRANT SELECT ON TABLE public.cbase_pv_forecast TO remote_sync_reader;
 
 -- Run in local
 CREATE USER MAPPING FOR CURRENT_USER
@@ -45,7 +46,8 @@ LIMIT TO (
   shelly_historical_consumption_data,
   shelly_historical_data,
   solarman_inverter_data,
-  homewizard_measurements
+  homewizard_measurements,
+  cbase_pv_forecast
 )
 FROM SERVER prod_server
 INTO prod_fdw;
@@ -113,6 +115,25 @@ FROM prod_fdw.ruuvi_measurements_downsampled_15min
 WHERE time >= '2026-04-01'
   AND time < '2026-04-07'
 ON CONFLICT DO NOTHING;
+
+-- Solarman inverter readings: a row every few minutes per device. Start from
+-- the day after your newest local row (SELECT MAX(time) FROM
+-- public.solarman_inverter_data) and write it in as a literal date.
+SET statement_timeout = 0;
+INSERT INTO public.solarman_inverter_data
+SELECT *
+FROM prod_fdw.solarman_inverter_data
+WHERE time >= '2026-03-01'
+ON CONFLICT (time, plant_id, device_id) DO NOTHING;
+
+-- Cbase PV forecast: one row per hour, small enough to copy whole. Only the
+-- missing hours are added; to also take newer forecasts for hours you already
+-- have, use ON CONFLICT (time) DO UPDATE SET (...) = (EXCLUDED....) instead.
+SET statement_timeout = 0;
+INSERT INTO public.cbase_pv_forecast
+SELECT *
+FROM prod_fdw.cbase_pv_forecast
+ON CONFLICT (time) DO NOTHING;
 
 -- If adding a new table in the future
 

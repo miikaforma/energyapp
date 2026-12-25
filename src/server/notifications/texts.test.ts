@@ -64,4 +64,41 @@ describe("notification texts", () => {
     assert.equal(inQuietHours("12:00", "13:00", at("12:30")), true);
     assert.equal(inQuietHours(null, null, at("12:30")), false);
   });
+
+  test("Ruuvi limit alert start and end, with the user's description", () => {
+    const ruuvi = { deviceId: "C6D1A71DE3F8", tag: "ruuvi-alert-3" };
+    const start = buildMessage(
+      event("RUUVI_ALERT_STARTED", { metric: "TEMPERATURE", side: "low", limit: 5, value: 4.62, description: "Tarkista lämmitin" }, ruuvi),
+      "Varasto",
+    );
+    assert.deepEqual(
+      { title: start.title, body: start.body, url: start.url, tag: start.tag },
+      { title: "Varasto", body: "Lämpötila alle 5,0 °C: 4,6 °C.\nTarkista lämmitin", url: "/statistics/ruuvi/C6D1A71DE3F8", tag: "ruuvi-alert-3" },
+    );
+    const end = buildMessage(
+      event("RUUVI_ALERT_ENDED", { metric: "TEMPERATURE", side: "low", limit: 5, value: 5.7, since: "2026-12-19T18:31:00Z", endedAt: "2026-12-19T20:41:00Z" }, ruuvi),
+      "Varasto",
+    );
+    assert.equal(end.body, "Lämpötila taas yli 5,0 °C (5,7 °C), oli alle 2 h 10 min.");
+    const co2 = buildMessage(event("RUUVI_ALERT_STARTED", { metric: "CO2", side: "high", limit: 1200, value: 1350 }, ruuvi), "Olohuone");
+    assert.equal(co2.body, "CO₂ yli 1\u00a0200 ppm: 1\u00a0350 ppm.");
+  });
+
+  test("Ruuvi offline, combined offline and battery", () => {
+    const single = buildMessage(event("RUUVI_OFFLINE", { lastSeenAt: "2026-12-19T12:05:00Z" }, { deviceId: "AA" }), "Sauna");
+    assert.equal(single.body, "Ei uusia mittauksia. Viimeisin mittaus klo 14:05.");
+    const many = buildMessage(
+      event("RUUVI_OFFLINE", { sensors: [{ id: "AA", name: "Sauna" }, { id: "BB", name: "Varasto" }], lastSeenAt: "2026-12-19T12:05:00Z" }, { deviceId: null }),
+      "",
+    );
+    assert.deepEqual({ title: many.title, body: many.body, url: many.url }, {
+      title: "2 Ruuvi-anturia lakkasi lähettämästä",
+      body: "Sauna, Varasto. Viimeisin mittaus klo 14:05.",
+      url: "/statistics/ruuvi",
+    });
+    const back = buildMessage(event("RUUVI_ONLINE", { lastSeenAt: "2026-12-19T19:21:00Z", backAt: "2026-12-19T20:41:00Z" }, { deviceId: "AA" }), "Sauna");
+    assert.equal(back.body, "Mittaukset palasivat, katko 1 h 20 min.");
+    const battery = buildMessage(event("RUUVI_BATTERY_LOW", { volts: 2.41 }, { deviceId: "AA" }), "Sauna");
+    assert.equal(battery.body, "Paristo vähissä (2,41 V). Vaihda paristo.");
+  });
 });

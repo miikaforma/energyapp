@@ -52,6 +52,8 @@ export const env = createEnv({
     VAPID_SUBJECT: z.string().default("mailto:admin@localhost"),
     // The notification sender in the WebSocket process (#54).
     NOTIFICATIONS: z.enum(["on", "off"]).default("on"),
+    // The Ruuvi alert check (#63) in the WS process.
+    RUUVI_ALERTS: z.enum(["on", "off"]).default("on"),
 
     CLOUDINARY_CLOUD_NAME: z.string(),
     CLOUDINARY_UPLOAD_PRESET: z.string(),
@@ -91,6 +93,7 @@ export const env = createEnv({
     VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
     VAPID_SUBJECT: process.env.VAPID_SUBJECT,
     NOTIFICATIONS: process.env.NOTIFICATIONS,
+    RUUVI_ALERTS: process.env.RUUVI_ALERTS,
     CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
     CLOUDINARY_UPLOAD_PRESET: process.env.CLOUDINARY_UPLOAD_PRESET,
     CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,

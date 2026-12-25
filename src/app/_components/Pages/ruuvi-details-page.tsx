@@ -26,6 +26,7 @@ import {
 import RuuviImageUpload from "../RuuviImageUpload";
 import PeriodBar from "../Navigation/period-bar";
 import { ChartsView, DailyView, DashboardView } from "../Ruuvi/device-views";
+import { RuuviAlertButton, RuuviAlertBadges } from "../Ruuvi/alert-rules";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -79,7 +80,9 @@ function Header({ deviceId, name, picture, latest }: { deviceId: string; name?: 
           Päivitetty {ago(latest.time)}
           {latest.battery != null && <span className="text-gray-500">· paristo {latest.battery.toFixed(2)} V</span>}
         </div>
+        <RuuviAlertBadges deviceId={deviceId} />
       </div>
+      <RuuviAlertButton deviceId={deviceId} name={name} />
     </div>
   );
 }

@@ -7,6 +7,8 @@ import toast from 'react-hot-toast';
 import dayjs from 'dayjs';
 import { api } from '@energyapp/trpc/react';
 import { currentSubscription, pushUnavailableReason, subscribeBrowser, unsubscribeBrowser } from '@energyapp/app/_components/Helpers/push-subscription';
+import Link from 'next/link';
+import { formatMetricValue, isLimitMetric, METRIC_LABELS, MUTED_FOREVER } from '@energyapp/shared/ruuviAlerts';
 
 // Asetukset → Ilmoitukset (#54): push on this browser, quiet hours, and which
 // events the user wants.
@@ -196,6 +198,60 @@ function TargetRow({ name, target, types, enabled }: { name: string; target: str
     );
 }
 
+/** The user's own Ruuvi alert rules (#64); they are edited on each sensor's page. */
+function RuuviAlertsSection() {
+    const { data: rules } = api.ruuviAlert.mine.useQuery();
+    const condition = (rule: NonNullable<typeof rules>[number]) => {
+        if (rule.metric === 'OFFLINE') {
+            const minutes = rule.offlineMinutes ?? 30;
+            return `ei mittauksia ${minutes < 60 ? `${minutes} min` : `${minutes / 60} h`}`;
+        }
+        if (rule.metric === 'BATTERY') return 'paristo vähissä';
+        if (!isLimitMetric(rule.metric)) return '';
+        const metric = rule.metric;
+        return [
+            rule.lowLimit !== null ? `alle ${formatMetricValue(metric, rule.lowLimit)}` : null,
+            rule.highLimit !== null ? `yli ${formatMetricValue(metric, rule.highLimit)}` : null,
+        ].filter(Boolean).join(' tai ');
+    };
+    const status = (rule: NonNullable<typeof rules>[number]) => {
+        if (!rule.hasAccess) return 'ei käyttöoikeutta';
+        if (!rule.enabled) return 'pois päältä';
+        if (rule.mutedUntil && new Date(rule.mutedUntil) > new Date()) {
+            return new Date(rule.mutedUntil).getTime() >= MUTED_FOREVER.getTime()
+                ? 'hiljennetty'
+                : `hiljennetty ${dayjs(rule.mutedUntil).format('D.M. HH:mm')} asti`;
+        }
+        if (rule.activeSince) return 'hälytys päällä';
+        return null;
+    };
+    return (
+        <Section title="Ruuvi-hälytykset" caption="Omat hälytyksesi. Lisää ja muuta niitä anturin sivulta kellosta.">
+            {!rules || rules.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                    Ei hälytyksiä. Avaa anturi kohdasta <Link href="/statistics/ruuvi" className="underline">Tilastot → Ruuvi</Link> ja paina kelloa.
+                </Typography>
+            ) : (
+                rules.map((rule) => {
+                    const state = status(rule);
+                    return (
+                        <Link key={rule.id} href={`/statistics/ruuvi/${rule.accessId}`} className="block border-t border-white/10 py-1 hover:bg-white/5">
+                            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                {rule.sensorName} · {METRIC_LABELS[rule.metric]}
+                            </Typography>
+                            <Typography variant="caption" color={state === 'hälytys päällä' ? 'error' : 'text.secondary'}>
+                                {condition(rule)}
+                                {rule.ignoreQuietHours ? ' · myös hiljaisina tunteina' : ''}
+                                {state ? ` · ${state}` : ''}
+                            </Typography>
+                        </Link>
+                    );
+                })
+            )}
+        </Section>
+    );
+}
+
 export default function NotificationSettingsPage() {
     const { data, isLoading, isError } = api.notification.get.useQuery();
 
@@ -229,6 +285,8 @@ export default function NotificationSettingsPage() {
                     <TargetRow key={device.target} name={device.name} target={device.target} types={['SHELLY_RUN_STARTED', 'SHELLY_RUN_ENDED', 'SHELLY_OFFLINE', 'SHELLY_ONLINE']} enabled={device.enabled} />
                 ))}
             </Section>
+
+            <RuuviAlertsSection />
 
             {data.isInstanceAdmin && (
                 <Section title="Ylläpito">

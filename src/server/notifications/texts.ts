@@ -2,6 +2,8 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
 
+import { formatMetricValue, isLimitMetric, LIMIT_METRICS, type RuuviAlertMetric } from "@energyapp/shared/ruuviAlerts";
+
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
@@ -17,7 +19,12 @@ export type NotificationType =
   | "SHELLY_OFFLINE"
   | "SHELLY_ONLINE"
   | "SPOT_PRICES_PUBLISHED"
-  | "DATAHUB_LOGIN_REQUIRED";
+  | "DATAHUB_LOGIN_REQUIRED"
+  | "RUUVI_ALERT_STARTED"
+  | "RUUVI_ALERT_ENDED"
+  | "RUUVI_OFFLINE"
+  | "RUUVI_ONLINE"
+  | "RUUVI_BATTERY_LOW";
 
 export type EventFacts = {
   type: NotificationType;
@@ -47,6 +54,11 @@ export const DELIVERY: Record<NotificationType, { ttlSeconds: number; urgency: "
   SHELLY_ONLINE: { ttlSeconds: 3600, urgency: "high" },
   SPOT_PRICES_PUBLISHED: { ttlSeconds: 12 * 3600, urgency: "normal" },
   DATAHUB_LOGIN_REQUIRED: { ttlSeconds: 24 * 3600, urgency: "normal" },
+  RUUVI_ALERT_STARTED: { ttlSeconds: 6 * 3600, urgency: "high" },
+  RUUVI_ALERT_ENDED: { ttlSeconds: 6 * 3600, urgency: "high" },
+  RUUVI_OFFLINE: { ttlSeconds: 6 * 3600, urgency: "high" },
+  RUUVI_ONLINE: { ttlSeconds: 6 * 3600, urgency: "high" },
+  RUUVI_BATTERY_LOW: { ttlSeconds: 24 * 3600, urgency: "normal" },
 };
 
 const num = (value: unknown): number | null => {
@@ -74,6 +86,20 @@ export const formatDuration = (ms: number) => {
 
 const power = (watts: number) => (watts >= 1000 ? `${fi(watts / 1000, 1)} kW` : `${fi(watts, 0)} W`);
 const energy = (wattHours: number) => (wattHours >= 1000 ? `${fi(wattHours / 1000, 1)} kWh` : `${fi(wattHours, 0)} Wh`);
+
+const ruuviUrl = (event: EventFacts) =>
+  event.deviceId ? `/statistics/ruuvi/${encodeURIComponent(event.deviceId)}` : "/statistics/ruuvi";
+
+/** The user's own description of the rule, on its own line. */
+const withDescription = (body: string, d: Record<string, unknown>) =>
+  typeof d.description === "string" && d.description.trim() ? `${body}\n${d.description.trim()}` : body;
+
+const sensorNames = (d: Record<string, unknown>) =>
+  Array.isArray(d.sensors)
+    ? d.sensors
+        .map((sensor: unknown) => (sensor && typeof sensor === "object" && "name" in sensor ? String((sensor as { name: unknown }).name) : null))
+        .filter((name): name is string => Boolean(name))
+    : [];
 
 const shellyUrl = (event: EventFacts) =>
   event.groupKey
@@ -156,6 +182,66 @@ export const buildMessage = (event: EventFacts, targetName: string): PushMessage
             : `Tilin ${targetName} kirjautuminen on vanhentunut. `) +
           "Aja InitialLogin ja vaihda loggerin cookies.txt.",
         url: "/settings/admin",
+      };
+    }
+    case "RUUVI_ALERT_STARTED":
+    case "RUUVI_ALERT_ENDED": {
+      const metric = (typeof d.metric === "string" ? d.metric : "TEMPERATURE") as RuuviAlertMetric;
+      const limitMetric = isLimitMetric(metric) ? metric : "TEMPERATURE";
+      const label = LIMIT_METRICS[limitMetric].label;
+      const limit = num(d.limit);
+      const value = num(d.value);
+      const low = d.side === "low";
+      const limitText = limit !== null ? formatMetricValue(limitMetric, limit) : "";
+      const valueText = value !== null ? formatMetricValue(limitMetric, value) : null;
+      if (event.type === "RUUVI_ALERT_STARTED") {
+        return {
+          ...base,
+          title: targetName,
+          body: withDescription(`${label} ${low ? "alle" : "yli"} ${limitText}${valueText ? `: ${valueText}` : ""}.`, d),
+          url: ruuviUrl(event),
+        };
+      }
+      const since = date(d.since);
+      const endedAt = date(d.endedAt) ?? event.occurredAt;
+      return {
+        ...base,
+        title: targetName,
+        body: `${label} taas ${low ? "yli" : "alle"} ${limitText}${valueText ? ` (${valueText})` : ""}` +
+          `${since ? `, oli ${low ? "alle" : "yli"} ${formatDuration(endedAt.getTime() - since.getTime())}` : ""}.`,
+        url: ruuviUrl(event),
+      };
+    }
+    case "RUUVI_OFFLINE": {
+      const lastSeen = date(d.lastSeenAt);
+      const seen = lastSeen ? `Viimeisin mittaus klo ${clock(lastSeen)}.` : "Ei mittauksia viimeiseen vuorokauteen.";
+      const names = sensorNames(d);
+      if (names.length > 1) {
+        return { ...base, title: `${names.length} Ruuvi-anturia lakkasi lähettämästä`, body: `${names.join(", ")}. ${seen}`, url: ruuviUrl(event) };
+      }
+      return { ...base, title: targetName, body: withDescription(`Ei uusia mittauksia. ${seen}`, d), url: ruuviUrl(event) };
+    }
+    case "RUUVI_ONLINE": {
+      const names = sensorNames(d);
+      if (names.length > 1) {
+        return { ...base, title: `${names.length} Ruuvi-anturia lähettää taas`, body: `${names.join(", ")}.`, url: ruuviUrl(event) };
+      }
+      const lastSeen = date(d.lastSeenAt);
+      const backAt = date(d.backAt) ?? event.occurredAt;
+      return {
+        ...base,
+        title: targetName,
+        body: `Mittaukset palasivat${lastSeen ? `, katko ${formatDuration(backAt.getTime() - lastSeen.getTime())}` : ""}.`,
+        url: ruuviUrl(event),
+      };
+    }
+    case "RUUVI_BATTERY_LOW": {
+      const volts = num(d.volts);
+      return {
+        ...base,
+        title: targetName,
+        body: withDescription(`Paristo vähissä${volts !== null ? ` (${fi(volts, 2)} V)` : ""}. Vaihda paristo.`, d),
+        url: ruuviUrl(event),
       };
     }
   }

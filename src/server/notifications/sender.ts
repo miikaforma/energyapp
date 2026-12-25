@@ -52,7 +52,16 @@ const targetOf = (event: { deviceId: string | null; groupKey: string | null }) =
  * can see it (user_effective_access); for a group it is theirs and they can
  * see every device in it.
  */
-export const findRecipients = async (db: PrismaClient, event: { type: EventFacts["type"]; deviceId: string | null; groupKey: string | null }) => {
+export const findRecipients = async (
+  db: PrismaClient,
+  event: { type: EventFacts["type"]; deviceId: string | null; groupKey: string | null; userId?: string | null },
+) => {
+  // An event for one user (Ruuvi alerts): only them, while they can still see the device.
+  if (event.userId) {
+    if (!event.deviceId) return [event.userId];
+    const visible = await db.user_effective_access.count({ where: { userId: event.userId, accessId: event.deviceId } });
+    return visible > 0 ? [event.userId] : [];
+  }
   const preferences = await db.notificationPreference.findMany({
     where: { type: event.type, target: targetOf(event), enabled: true },
     select: { userId: true },
@@ -122,8 +131,11 @@ export const processPendingEvents = async (db: PrismaClient, { send = sendWebPus
         db.notificationSettings.findMany({ where: { userId: { in: userIds } } }),
         db.notificationDelivery.findMany({ where: { eventId: event.id }, select: { endpoint: true } }),
       ]);
+      // A rule may ask to alert during quiet hours too (Ruuvi alerts).
       const quiet = new Set(
-        settings.filter((row) => inQuietHours(row.quietHoursStart, row.quietHoursEnd, now())).map((row) => row.userId),
+        data.ignoreQuietHours === true
+          ? []
+          : settings.filter((row) => inQuietHours(row.quietHoursStart, row.quietHoursEnd, now())).map((row) => row.userId),
       );
       const done = new Set(delivered.map((row) => row.endpoint));
       const message = buildMessage({ ...event, data }, await targetName(db, { ...event, data }));

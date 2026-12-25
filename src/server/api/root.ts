@@ -11,6 +11,7 @@ import { fingridRouter } from "@energyapp/server/api/routers/fingrid";
 import { shellyRouter } from "@energyapp/server/api/routers/shelly";
 import { tankilleRouter } from "@energyapp/server/api/routers/tankille";
 import { ruuviRouter } from "@energyapp/server/api/routers/ruuvi";
+import { ruuviAlertRouter } from "@energyapp/server/api/routers/ruuviAlert";
 import { contractRouter } from "@energyapp/server/api/routers/contract";
 import { householdRouter } from "@energyapp/server/api/routers/household";
 import { adminRouter } from "@energyapp/server/api/routers/admin";
@@ -36,6 +37,7 @@ export const appRouter = createTRPCRouter({
   shelly: shellyRouter,
   tankille: tankilleRouter,
   ruuvi: ruuviRouter,
+  ruuviAlert: ruuviAlertRouter,
   homewizard: homewizardRouter,
   contract: contractRouter,
   household: householdRouter,

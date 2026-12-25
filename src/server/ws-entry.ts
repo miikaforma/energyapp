@@ -7,8 +7,10 @@ import { db } from "@energyapp/server/db";
 import { startMelcloudSync } from "@energyapp/server/melcloudSync";
 import { startDatahubSync } from "@energyapp/server/datahubSync";
 import { startNotificationSender } from "@energyapp/server/notifications/sender";
+import { startRuuviAlerts } from "@energyapp/server/ruuviAlerts/check";
 
 // The WS server is the app's long-running process, so background jobs live here.
 if (env.MELCLOUD_SYNC === "on") startMelcloudSync(db);
 if (env.DATAHUB_SYNC === "on") startDatahubSync(db);
 if (env.NOTIFICATIONS === "on") startNotificationSender(db);
+if (env.RUUVI_ALERTS === "on") startRuuviAlerts(db);

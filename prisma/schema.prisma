@@ -76,21 +76,23 @@ model session {
 }
 
 model user {
-  id            String                 @id @default(cuid())
-  name          String?
-  email         String?                @unique
-  emailVerified DateTime?
-  image         String?
-  accounts      account[]
-  sessions      session[]
-  accesses      userAccess[]
-  householdMemberships householdMember[]
-  resourceGrants resourceGrant[]
-  subscriptions userPushSubscription[]
-  shellyGroups  shellyGroup[]
+  id                            String                             @id @default(cuid())
+  name                          String?
+  email                         String?                            @unique
+  emailVerified                 DateTime?
+  image                         String?
+  accounts                      account[]
+  sessions                      session[]
+  accesses                      userAccess[]
+  householdMemberships          householdMember[]
+  resourceGrants                resourceGrant[]
+  subscriptions                 userPushSubscription[]
+  shellyGroups                  shellyGroup[]
   shellyNotificationPreferences userShellyNotificationPreference[]
-  notificationPreferences notificationPreference[]
-  notificationSettings  notificationSettings?
+  notificationPreferences       notificationPreference[]
+  notificationSettings          notificationSettings?
+  notificationEvents            notificationEvent[]
+  ruuviAlertRules               ruuviAlertRule[]
 }
 
 model verification_token {
@@ -158,8 +160,8 @@ model userAccess {
 }
 
 model serviceAccess {
-  id                    Int          @id @default(autoincrement())
-  accessId              String       @unique
+  id                    Int                @id @default(autoincrement())
+  accessId              String             @unique
   accessName            String?
   type                  accessType
   email                 String?
@@ -168,15 +170,15 @@ model serviceAccess {
   tokenExpiresAt        DateTime?
   refreshToken          String?
   refreshTokenExpiresAt DateTime?
-  createdAt             DateTime     @default(now())
-  updatedAt             DateTime     @updatedAt
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
   availableFrom         DateTime?
   availableTo           DateTime?
   customData            Json?
   householdId           Int
-  restricted            Boolean         @default(false)
+  restricted            Boolean            @default(false)
   credentialId          Int?
-  household             household       @relation(fields: [householdId], references: [id])
+  household             household          @relation(fields: [householdId], references: [id])
   credential            serviceCredential? @relation(fields: [credentialId], references: [id])
   userAccesses          userAccess[]
   resourceGrants        resourceGrant[]
@@ -191,18 +193,18 @@ model serviceAccess {
 /// data sources. password and token are encrypted ("v1:..."); see
 /// src/server/credentials.ts and docs/adr/0001.
 model serviceCredential {
-  id             Int             @id @default(autoincrement())
-  householdId    Int
-  type           accessType
-  email          String
-  password       String?
-  token          String?
-  tokenExpiresAt DateTime?
-  loginError     String?
-  loginErrorAt   DateTime?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  household      household       @relation(fields: [householdId], references: [id])
+  id              Int             @id @default(autoincrement())
+  householdId     Int
+  type            accessType
+  email           String
+  password        String?
+  token           String?
+  tokenExpiresAt  DateTime?
+  loginError      String?
+  loginErrorAt    DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  household       household       @relation(fields: [householdId], references: [id])
   serviceAccesses serviceAccess[]
 
   @@unique([householdId, type, email])
@@ -210,14 +212,14 @@ model serviceCredential {
 
 /// A tenant: owns data sources (serviceAccess). See docs/adr/0001.
 model household {
-  id              Int               @id @default(autoincrement())
-  name            String
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
-  members         householdMember[]
-  serviceAccesses serviceAccess[]
+  id                 Int                   @id @default(autoincrement())
+  name               String
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  members            householdMember[]
+  serviceAccesses    serviceAccess[]
   serviceCredentials serviceCredential[]
-  datahubSync     householdDatahubSync?
+  datahubSync        householdDatahubSync?
 }
 
 /// A household's automatic Datahub fetch (#51). No row: every 6 hours.
@@ -265,15 +267,15 @@ model resourceGrant {
 }
 
 model shellyGroup {
-  id          Int           @id @default(autoincrement())
-  groupKey    String
-  name        String
-  picture     String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  userId      String
-  user        user          @relation(fields: [userId], references: [id])
-  devices     serviceAccess[]
+  id        Int             @id @default(autoincrement())
+  groupKey  String
+  name      String
+  picture   String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  userId    String
+  user      user            @relation(fields: [userId], references: [id])
+  devices   serviceAccess[]
 
   @@unique([groupKey, userId])
 }
@@ -503,16 +505,16 @@ model meteringPoint {
 /// One Datahub login (one person), served by its own FingridDatahubLogger
 /// instance. Only the instance admin manages these and links metering points.
 model datahubAccount {
-  id             Int             @id @default(autoincrement())
-  name           String          @unique
-  endpoint       String
+  id              Int             @id @default(autoincrement())
+  name            String          @unique
+  endpoint        String
   /// Set when the logger answers 401 (a new InitialLogin is needed); cleared on the next success (#51).
   loginRequiredAt DateTime?
   /// When the admins were last notified about the login (#52); daily reminders follow.
   loginNotifiedAt DateTime?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  meteringPoints meteringPoint[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  meteringPoints  meteringPoint[]
 }
 
 model contracts {
@@ -523,27 +525,27 @@ model contracts {
   end_date           DateTime?
 
   // Energy
-  night_start_hour   Int?       @default(22)
-  night_end_hour     Int?       @default(7)
-  basic_fee          Float      @db.Real
-  day_fee            Float?     @db.Real
-  night_fee          Float?     @db.Real
-  margin             Float?     @db.Real
-  negative_no_tax    Boolean?   @default(false)
+  night_start_hour Int?     @default(22)
+  night_end_hour   Int?     @default(7)
+  basic_fee        Float    @db.Real
+  day_fee          Float?   @db.Real
+  night_fee        Float?   @db.Real
+  margin           Float?   @db.Real
+  negative_no_tax  Boolean? @default(false)
 
   // Transfer
-  night_start_hour_transfer Int? @default(22)
-  night_end_hour_transfer   Int? @default(7)
-  basic_fee_transfer        Float @db.Real
-  day_fee_transfer          Float @db.Real
-  night_fee_transfer        Float @db.Real
-  tax_fee_transfer          Float @db.Real
+  night_start_hour_transfer Int?     @default(22)
+  night_end_hour_transfer   Int?     @default(7)
+  basic_fee_transfer        Float    @db.Real
+  day_fee_transfer          Float    @db.Real
+  night_fee_transfer        Float    @db.Real
+  tax_fee_transfer          Float    @db.Real
   negative_no_tax_transfer  Boolean? @default(false)
 
   // Tax
-  tax_percentage     Float     @default(25.5) @db.Real
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  tax_percentage Float    @default(25.5) @db.Real
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   meteringPoint meteringPoint @relation(fields: [metering_point_ean], references: [metering_point_ean])
 }
@@ -1179,51 +1181,51 @@ view energies_production_15min_by_15min {
 }
 
 view solarman_production_5_minutes {
-  time                      DateTime @unique @db.Timestamptz(6)
-  plant_id                  Int
-  device_id                 Int
-  production                Float
+  time       DateTime @unique @db.Timestamptz(6)
+  plant_id   Int
+  device_id  Int
+  production Float
 }
 
 view solarman_production_15_minutes {
-  time                      DateTime @unique @db.Timestamptz(6)
-  plant_id                  Int
-  device_id                 Int
-  production                Float
+  time       DateTime @unique @db.Timestamptz(6)
+  plant_id   Int
+  device_id  Int
+  production Float
 }
 
 view solarman_production_hour_by_hour {
-  time                      DateTime @unique @db.Timestamptz(6)
-  plant_id                  Int
-  device_id                 Int
-  production                Float
+  time       DateTime @unique @db.Timestamptz(6)
+  plant_id   Int
+  device_id  Int
+  production Float
 }
 
 view solarman_production_day_by_day {
-  time                      DateTime @unique @db.Timestamptz(6)
-  plant_id                  Int
-  device_id                 Int
-  production                Float
+  time       DateTime @unique @db.Timestamptz(6)
+  plant_id   Int
+  device_id  Int
+  production Float
 }
 
 view solarman_production_month_by_month {
-  time                      DateTime @unique @db.Timestamptz(6)
-  plant_id                  Int
-  device_id                 Int
-  production                Float
+  time       DateTime @unique @db.Timestamptz(6)
+  plant_id   Int
+  device_id  Int
+  production Float
 }
 
 view solarman_production_year_by_year {
-  time                      DateTime @unique @db.Timestamptz(6)
-  plant_id                  Int
-  device_id                 Int
-  production                Float
+  time       DateTime @unique @db.Timestamptz(6)
+  plant_id   Int
+  device_id  Int
+  production Float
 }
 
 view solarman_production_total {
-  plant_id                  Int
-  device_id                 Int
-  production                Float
+  plant_id   Int
+  device_id  Int
+  production Float
 
   @@unique([plant_id, device_id])
 }
@@ -1239,76 +1241,76 @@ view pv_forecast_hourly {
 }
 
 view homewizard_pt15m {
-  unique_id              String
-  bucket                 DateTime  @db.Timestamptz(6)
-  grid_import_kwh        Float?
-  grid_export_kwh        Float?
-  power_avg_w            Float?
-  power_min_w            Float?
-  power_max_w            Float?
-  peak_import_power_w    Float?
-  peak_export_power_w    Float?
-  sample_count           BigInt?
+  unique_id           String
+  bucket              DateTime @db.Timestamptz(6)
+  grid_import_kwh     Float?
+  grid_export_kwh     Float?
+  power_avg_w         Float?
+  power_min_w         Float?
+  power_max_w         Float?
+  peak_import_power_w Float?
+  peak_export_power_w Float?
+  sample_count        BigInt?
 
   @@unique([unique_id, bucket])
 }
 
 view homewizard_pt1h {
-  unique_id              String
-  bucket                 DateTime  @db.Timestamptz(6)
-  grid_import_kwh        Float?
-  grid_export_kwh        Float?
-  power_avg_w            Float?
-  power_min_w            Float?
-  power_max_w            Float?
-  peak_import_power_w    Float?
-  peak_export_power_w    Float?
-  sample_count           BigInt?
+  unique_id           String
+  bucket              DateTime @db.Timestamptz(6)
+  grid_import_kwh     Float?
+  grid_export_kwh     Float?
+  power_avg_w         Float?
+  power_min_w         Float?
+  power_max_w         Float?
+  peak_import_power_w Float?
+  peak_export_power_w Float?
+  sample_count        BigInt?
 
   @@unique([unique_id, bucket])
 }
 
 view homewizard_p1d {
-  unique_id              String
-  bucket                 DateTime  @db.Timestamptz(6)
-  grid_import_kwh        Float?
-  grid_export_kwh        Float?
-  power_avg_w            Float?
-  power_min_w            Float?
-  power_max_w            Float?
-  peak_import_power_w    Float?
-  peak_export_power_w    Float?
-  sample_count           BigInt?
+  unique_id           String
+  bucket              DateTime @db.Timestamptz(6)
+  grid_import_kwh     Float?
+  grid_export_kwh     Float?
+  power_avg_w         Float?
+  power_min_w         Float?
+  power_max_w         Float?
+  peak_import_power_w Float?
+  peak_export_power_w Float?
+  sample_count        BigInt?
 
   @@unique([unique_id, bucket])
 }
 
 view homewizard_p1m {
-  unique_id              String
-  bucket                 DateTime  @db.Timestamptz(6)
-  grid_import_kwh        Float?
-  grid_export_kwh        Float?
-  power_avg_w            Float?
-  power_min_w            Float?
-  power_max_w            Float?
-  peak_import_power_w    Float?
-  peak_export_power_w    Float?
-  sample_count           BigInt?
+  unique_id           String
+  bucket              DateTime @db.Timestamptz(6)
+  grid_import_kwh     Float?
+  grid_export_kwh     Float?
+  power_avg_w         Float?
+  power_min_w         Float?
+  power_max_w         Float?
+  peak_import_power_w Float?
+  peak_export_power_w Float?
+  sample_count        BigInt?
 
   @@unique([unique_id, bucket])
 }
 
 view homewizard_p1y {
-  unique_id              String
-  bucket                 DateTime  @db.Timestamptz(6)
-  grid_import_kwh        Float?
-  grid_export_kwh        Float?
-  power_avg_w            Float?
-  power_min_w            Float?
-  power_max_w            Float?
-  peak_import_power_w    Float?
-  peak_export_power_w    Float?
-  sample_count           BigInt?
+  unique_id           String
+  bucket              DateTime @db.Timestamptz(6)
+  grid_import_kwh     Float?
+  grid_export_kwh     Float?
+  power_avg_w         Float?
+  power_min_w         Float?
+  power_max_w         Float?
+  peak_import_power_w Float?
+  peak_export_power_w Float?
+  sample_count        BigInt?
 
   @@unique([unique_id, bucket])
 }
@@ -1382,17 +1384,17 @@ enum shellyNotificationScopeType {
 }
 
 model shellyDeviceState {
-  deviceId           String   @id @map("device_id")
-  lastSeenAt         DateTime @db.Timestamptz(6) @map("last_seen_at")
-  isOnline           Boolean  @map("is_online")
-  onlineChangedAt    DateTime @db.Timestamptz(6) @map("online_changed_at")
-  isOutputOn         Boolean  @default(false) @map("is_output_on")
-  outputChangedAt    DateTime? @db.Timestamptz(6) @map("output_changed_at")
-  lastPowerW         Float    @map("last_power_w")
-  isConsuming        Boolean  @map("is_consuming")
-  consumingChangedAt DateTime? @db.Timestamptz(6) @map("consuming_changed_at")
-  createdAt          DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
-  updatedAt          DateTime @db.Timestamptz(6) @map("updated_at")
+  deviceId           String    @id @map("device_id")
+  lastSeenAt         DateTime  @map("last_seen_at") @db.Timestamptz(6)
+  isOnline           Boolean   @map("is_online")
+  onlineChangedAt    DateTime  @map("online_changed_at") @db.Timestamptz(6)
+  isOutputOn         Boolean   @default(false) @map("is_output_on")
+  outputChangedAt    DateTime? @map("output_changed_at") @db.Timestamptz(6)
+  lastPowerW         Float     @map("last_power_w")
+  isConsuming        Boolean   @map("is_consuming")
+  consumingChangedAt DateTime? @map("consuming_changed_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @map("updated_at") @db.Timestamptz(6)
 
   @@index([isOnline], map: "shelly_device_state_is_online_idx")
   @@index([lastSeenAt], map: "shelly_device_state_last_seen_at_idx")
@@ -1402,9 +1404,9 @@ model shellyDeviceState {
 model shellyGroupState {
   groupKey           String    @id @map("group_key")
   isConsuming        Boolean   @map("is_consuming")
-  consumingChangedAt DateTime? @db.Timestamptz(6) @map("consuming_changed_at")
-  createdAt          DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
-  updatedAt          DateTime  @db.Timestamptz(6) @map("updated_at")
+  consumingChangedAt DateTime? @map("consuming_changed_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @map("updated_at") @db.Timestamptz(6)
 
   @@map("shelly_group_state")
 }
@@ -1415,10 +1417,10 @@ model shellyNotificationEvent {
   groupKey    String?                     @map("group_key")
   eventType   shellyNotificationEventType @map("event_type")
   eventKey    String                      @unique @map("event_key")
-  triggeredAt DateTime                    @db.Timestamptz(6) @map("triggered_at")
+  triggeredAt DateTime                    @map("triggered_at") @db.Timestamptz(6)
   payload     Json                        @default("{}")
-  processedAt DateTime?                   @db.Timestamptz(6) @map("processed_at")
-  createdAt   DateTime                    @default(now()) @db.Timestamptz(6) @map("created_at")
+  processedAt DateTime?                   @map("processed_at") @db.Timestamptz(6)
+  createdAt   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([deviceId], map: "shelly_notification_event_device_id_idx")
   @@index([groupKey], map: "shelly_notification_event_group_key_idx")
@@ -1427,67 +1429,67 @@ model shellyNotificationEvent {
 }
 
 model userShellyNotificationPreference {
-  id                BigInt                       @id @default(autoincrement())
-  userId            String                       @map("user_id")
-  scopeType         shellyNotificationScopeType  @map("scope_type")
-  deviceId          String?                      @map("device_id")
-  groupKey          String?                      @map("group_key")
-  eventType         shellyNotificationEventType  @map("event_type")
-  enabled           Boolean                      @default(true)
-  powerThresholdW   Float?                       @map("power_threshold_w")
-  offlineDelaySeconds Int?                      @map("offline_delay_seconds")
-  cooldownSeconds   Int?                         @map("cooldown_seconds")
-  quietHoursEnabled Boolean                      @default(false) @map("quiet_hours_enabled")
-  quietHoursStart   DateTime?                    @db.Time(6) @map("quiet_hours_start")
-  quietHoursEnd     DateTime?                    @db.Time(6) @map("quiet_hours_end")
-  timezoneId        String?                      @map("timezone_id")
-  createdAt         DateTime                     @default(now()) @db.Timestamptz(6) @map("created_at")
-  updatedAt         DateTime                     @db.Timestamptz(6) @map("updated_at")
-  user              user                         @relation(fields: [userId], references: [id])
+  id                  BigInt                      @id @default(autoincrement())
+  userId              String                      @map("user_id")
+  scopeType           shellyNotificationScopeType @map("scope_type")
+  deviceId            String?                     @map("device_id")
+  groupKey            String?                     @map("group_key")
+  eventType           shellyNotificationEventType @map("event_type")
+  enabled             Boolean                     @default(true)
+  powerThresholdW     Float?                      @map("power_threshold_w")
+  offlineDelaySeconds Int?                        @map("offline_delay_seconds")
+  cooldownSeconds     Int?                        @map("cooldown_seconds")
+  quietHoursEnabled   Boolean                     @default(false) @map("quiet_hours_enabled")
+  quietHoursStart     DateTime?                   @map("quiet_hours_start") @db.Time(6)
+  quietHoursEnd       DateTime?                   @map("quiet_hours_end") @db.Time(6)
+  timezoneId          String?                     @map("timezone_id")
+  createdAt           DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                    @map("updated_at") @db.Timestamptz(6)
+  user                user                        @relation(fields: [userId], references: [id])
 
   @@unique([userId, scopeType, deviceId, groupKey, eventType], map: "user_shelly_notification_preference_unique_idx")
   @@map("user_shelly_notification_preference")
 }
 
 model homewizard_measurements {
-  unique_id                 String
-  protocol_version          Float?
-  meter_model               String?
-  timestamp                 DateTime @db.Timestamptz(6)
-  tariff                    Float?
-  energy_import_kwh         Float?
-  energy_import_t1_kwh      Float?
-  energy_import_t2_kwh      Float?
-  energy_import_t3_kwh      Float?
-  energy_import_t4_kwh      Float?
-  energy_export_kwh         Float?
-  energy_export_t1_kwh      Float?
-  energy_export_t2_kwh      Float?
-  energy_export_t3_kwh      Float?
-  energy_export_t4_kwh      Float?
-  power_w                   Float?
-  power_l1_w                Float?
-  power_l2_w                Float?
-  power_l3_w                Float?
-  voltage_v                 Float?
-  voltage_l1_v              Float?
-  voltage_l2_v              Float?
-  voltage_l3_v              Float?
-  current_a                 Float?
-  current_l1_a              Float?
-  current_l2_a              Float?
-  current_l3_a              Float?
-  frequency_hz              Float?
-  voltage_sag_l1_count      Float?
-  voltage_sag_l2_count      Float?
-  voltage_sag_l3_count      Float?
-  voltage_swell_l1_count    Float?
-  voltage_swell_l2_count    Float?
-  voltage_swell_l3_count    Float?
-  any_power_fail_count      Float?
-  long_power_fail_count     Float?
-  average_power_15m_w       Float?
-  monthly_power_peak_w      Float?
+  unique_id                    String
+  protocol_version             Float?
+  meter_model                  String?
+  timestamp                    DateTime  @db.Timestamptz(6)
+  tariff                       Float?
+  energy_import_kwh            Float?
+  energy_import_t1_kwh         Float?
+  energy_import_t2_kwh         Float?
+  energy_import_t3_kwh         Float?
+  energy_import_t4_kwh         Float?
+  energy_export_kwh            Float?
+  energy_export_t1_kwh         Float?
+  energy_export_t2_kwh         Float?
+  energy_export_t3_kwh         Float?
+  energy_export_t4_kwh         Float?
+  power_w                      Float?
+  power_l1_w                   Float?
+  power_l2_w                   Float?
+  power_l3_w                   Float?
+  voltage_v                    Float?
+  voltage_l1_v                 Float?
+  voltage_l2_v                 Float?
+  voltage_l3_v                 Float?
+  current_a                    Float?
+  current_l1_a                 Float?
+  current_l2_a                 Float?
+  current_l3_a                 Float?
+  frequency_hz                 Float?
+  voltage_sag_l1_count         Float?
+  voltage_sag_l2_count         Float?
+  voltage_sag_l3_count         Float?
+  voltage_swell_l1_count       Float?
+  voltage_swell_l2_count       Float?
+  voltage_swell_l3_count       Float?
+  any_power_fail_count         Float?
+  long_power_fail_count        Float?
+  average_power_15m_w          Float?
+  monthly_power_peak_w         Float?
   monthly_power_peak_timestamp DateTime? @db.Timestamptz(6)
 
   @@id([timestamp, unique_id])
@@ -1502,6 +1504,11 @@ enum notificationEventType {
   SHELLY_ONLINE
   SPOT_PRICES_PUBLISHED
   DATAHUB_LOGIN_REQUIRED
+  RUUVI_ALERT_STARTED
+  RUUVI_ALERT_ENDED
+  RUUVI_OFFLINE
+  RUUVI_ONLINE
+  RUUVI_BATTERY_LOW
 }
 
 /// Something that happened, written by any program (ShellyLogger, DayAheadPrices,
@@ -1513,6 +1520,9 @@ model notificationEvent {
   deviceId         String?
   groupKey         String?
   datahubAccountId Int?
+  /// Set for events meant for one user only (Ruuvi alerts); otherwise recipients come from preferences.
+  userId           String?
+  user             user?                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Pushes with the same tag replace each other on the phone (e.g. one Shelly run).
   tag              String?
   data             Json                   @default("{}")
@@ -1534,6 +1544,43 @@ model notificationPreference {
   user      user                  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, type, target])
+}
+
+enum ruuviAlertMetric {
+  OFFLINE
+  BATTERY
+  TEMPERATURE
+  HUMIDITY
+  CO2
+  PM25
+}
+
+/// A user's own alert rule for one Ruuvi sensor and measurement (#63), with its alert state.
+model ruuviAlertRule {
+  id               Int              @id @default(autoincrement())
+  userId           String
+  /// serviceAccess.accessId of the RUUVI source (its MAC)
+  accessId         String
+  metric           ruuviAlertMetric
+  enabled          Boolean          @default(true)
+  lowLimit         Float?
+  highLimit        Float?
+  offlineMinutes   Int?
+  description      String?
+  ignoreQuietHours Boolean          @default(false)
+  /// No pushes until then; 9999-12-31 means until turned back on.
+  mutedUntil       DateTime?        @db.Timestamptz(6)
+  activeSince      DateTime?        @db.Timestamptz(6)
+  /// 'low', 'high', 'offline' or 'battery'
+  activeSide       String?
+  activeValue      Float?
+  lastSeenAt       DateTime?        @db.Timestamptz(6)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @default(now()) @updatedAt
+  user             user             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, accessId, metric])
+  @@index([accessId])
 }
 
 /// A user's quiet hours ("HH:MM", Helsinki time), for all of their notifications.
@@ -1563,15 +1610,15 @@ model shellyRun {
   id                  BigInt    @id @default(autoincrement())
   deviceId            String?   @map("device_id")
   groupKey            String?   @map("group_key")
-  startedAt           DateTime  @db.Timestamptz(6) @map("started_at")
-  endedAt             DateTime? @db.Timestamptz(6) @map("ended_at")
+  startedAt           DateTime  @map("started_at") @db.Timestamptz(6)
+  endedAt             DateTime? @map("ended_at") @db.Timestamptz(6)
   startPowerW         Float?    @map("start_power_w")
   peakPowerW          Float?    @map("peak_power_w")
   startEnergyWh       Float?    @map("start_energy_wh")
   startEnergyByDevice Json?     @map("start_energy_by_device")
   energyWh            Float?    @map("energy_wh")
-  createdAt           DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
-  updatedAt           DateTime  @default(now()) @db.Timestamptz(6) @map("updated_at")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("shelly_run")
 }

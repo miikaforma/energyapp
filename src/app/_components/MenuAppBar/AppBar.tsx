@@ -14,6 +14,7 @@ import ThermostatIcon from "@mui/icons-material/Thermostat";
 import { type homewizard_measurements } from "@energyapp/generated/client";
 import { type IUserAccessResponse } from "@energyapp/shared/interfaces";
 import { HOUSEHOLD_COOKIE } from "@energyapp/shared/constants";
+import { api } from "@energyapp/trpc/react";
 import useGetCurrentSpotPrice from "@energyapp/app/_hooks/queries/useGetCurrentSpotPrice";
 import useGetLatestSolarmanProduction from "@energyapp/app/_hooks/queries/useGetLatestSolarmanProduction";
 import useGetRuuviDevicesWithInfo from "@energyapp/app/_hooks/queries/ruuvi/useGetRuuviDevicesWithInfo";
@@ -65,6 +66,8 @@ type Sensor = {
   temperature: number;
   humidity: number | null;
   time: Time;
+  /** The user has an active (not muted) Ruuvi alert for it (#65). */
+  alert: boolean;
 };
 type Live = {
   price: { value: number; noVat: number; slot: string; color: string } | null;
@@ -84,6 +87,11 @@ function useLive({ userAccesses, homeWizardData }: Props): Live {
   const { data: devices } = useGetRuuviDevicesWithInfo({
     enabled: has("RUUVI"),
   });
+  const { data: alerts } = api.ruuviAlert.active.useQuery(undefined, {
+    enabled: has("RUUVI"),
+    refetchInterval: 60_000,
+  });
+  const alerting = new Set((alerts ?? []).filter((a) => !a.muted).map((a) => a.accessId));
   const [hw, setHw] = useState<homewizard_measurements | null>(homeWizardData);
   useHomewizardSubscription((d) => setHw(d), has("HOMEWIZARD"));
 
@@ -96,6 +104,7 @@ function useLive({ userAccesses, homeWizardData }: Props): Live {
       humidity:
         d.latestData!.humidity == null ? null : Number(d.latestData!.humidity),
       time: d.latestData!.time,
+      alert: alerting.has(d.accessId),
     }));
 
   return {
@@ -139,6 +148,11 @@ const iconSx = { fontSize: 15 };
 
 /* ---------- shared pieces ---------- */
 
+/** A red dot in the corner: the user has an active Ruuvi alert here. */
+const AlertDot = () => (
+  <span aria-label="Hälytys" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500" />
+);
+
 /** One live value: big number, small caption; dimmed with its age when stale. */
 function Stat({
   href,
@@ -147,6 +161,7 @@ function Stat({
   caption,
   color,
   time,
+  alert,
 }: {
   href: string;
   icon: ReactNode;
@@ -154,13 +169,15 @@ function Stat({
   caption: ReactNode;
   color: string;
   time?: Time;
+  alert?: boolean;
 }) {
   const stale = time ? isStale(time) : false;
   return (
     <Link
       href={href}
-      className="flex min-w-0 flex-1 flex-col items-center rounded-lg px-1 py-1 hover:bg-white/10"
+      className="relative flex min-w-0 flex-1 flex-col items-center rounded-lg px-1 py-1 hover:bg-white/10"
     >
+      {alert && <AlertDot />}
       <span
         className={`flex items-center gap-1 whitespace-nowrap text-[15px] font-semibold tabular-nums ${stale ? "opacity-40" : ""}`}
         style={{ color }}
@@ -341,6 +358,7 @@ function Stats({ live }: { live: Live }) {
           caption={live.main.name}
           color={tempColor(live.main.temperature)}
           time={live.main.time}
+          alert={live.main.alert}
         />
       )}
     </>
@@ -355,6 +373,7 @@ function Tile({
   sub,
   color,
   time,
+  alert,
 }: {
   href: string;
   label: string;
@@ -362,13 +381,15 @@ function Tile({
   sub?: ReactNode;
   color: string;
   time?: Time;
+  alert?: boolean;
 }) {
   const stale = time ? isStale(time) : false;
   return (
     <Link
       href={href}
-      className="flex min-w-0 flex-col rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 hover:bg-white/10"
+      className={`relative flex min-w-0 flex-col rounded-xl px-3 py-2 ring-1 hover:bg-white/10 ${alert ? "bg-red-500/10 ring-red-500/50" : "bg-white/5 ring-white/10"}`}
     >
+      {alert && <AlertDot />}
       <span className="truncate text-[11px] text-gray-400">{label}</span>
       <span
         className={`text-lg font-semibold tabular-nums ${stale ? "opacity-40" : ""}`}
@@ -397,11 +418,13 @@ export default function MenuAppBar(props: Props) {
         {props.session && (
           <button
             onClick={() => setOpen((o) => !o)}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-300 hover:bg-white/10"
+            className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-300 hover:bg-white/10"
             aria-expanded={open}
             aria-label="Näytä kaikki"
           >
             {open ? "▴" : "▾"}
+            {/* An alert on a sensor that isn't shown in the bar itself. */}
+            {live.sensors.some((sensor) => sensor.alert && sensor.id !== live.main?.id) && <AlertDot />}
           </button>
         )}
         <AccountMenu
@@ -464,6 +487,7 @@ export default function MenuAppBar(props: Props) {
                 sub={`${s.humidity != null ? `${fmt(s.humidity, 0)} % · ` : ""}${age(s.time)}`}
                 color={tempColor(s.temperature)}
                 time={s.time}
+                alert={s.alert}
               />
             ))}
           </div>

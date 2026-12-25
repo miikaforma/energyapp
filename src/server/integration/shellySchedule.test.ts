@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeDatedSchedule, getOnPriceIntervalCoverage, getOnPriceIntervals, getScheduleComparisonKey, getScheduleView, groupScheduleMarkers, roundTimerEndForDisplay } from "../../utils/shellyScheduleView";
+import { describeDatedSchedule, getOnPriceIntervalCoverage, getScheduledSelection, getOnPriceIntervals, getScheduleComparisonKey, getScheduleView, groupScheduleMarkers, roundTimerEndForDisplay } from "../../utils/shellyScheduleView";
 import {
   buildShellyScheduleJobs,
   makeShellyScheduleOneShot,
@@ -186,4 +186,61 @@ test("rejects a repeated daylight-saving local time", () => {
   assert.throws(() =>
     buildShellyScheduleJobs(["2026-10-25T00:15:00.000Z"], 0, fixedNow),
   );
+});
+
+const QUARTER = 15 * 60 * 1000;
+const slotsFrom = (startIso: string, count: number) =>
+  Array.from({ length: count }, (_, index) => {
+    const start = Date.parse(startIso) + index * QUARTER;
+    return { key: new Date(start).toISOString(), start, end: start + QUARTER };
+  });
+const deviceFor = (keys: string[], switchId = 0) => ({
+  jobs: buildShellyScheduleJobs(keys, switchId, fixedNow).jobs
+    .map((job, index) => makeShellyScheduleOneShot(job, index + 1)),
+  switchId,
+  switchOn: false,
+  timerEnd: null,
+  error: null,
+});
+
+test("pre-selects exactly the slots an applied schedule keeps on", () => {
+  // 20:00–24:00 Helsinki on 29.11. (UTC+2), 16 quarters.
+  const slots = slotsFrom("2026-11-29T18:00:00.000Z", 16);
+  const chosen = [...slots.slice(2, 6), ...slots.slice(10, 12)].map((slot) => slot.key);
+  const selection = getScheduledSelection([deviceFor(chosen)], slots, fixedNow);
+  assert.deepEqual(selection, { keys: chosen, differs: false, hasRecurring: false, beyondSlots: false });
+});
+
+test("keeps only the common slots when devices differ", () => {
+  const slots = slotsFrom("2026-11-29T18:00:00.000Z", 8);
+  const first = slots.slice(0, 4).map((slot) => slot.key);
+  const second = slots.slice(2, 6).map((slot) => slot.key);
+  const selection = getScheduledSelection([deviceFor(first), deviceFor(second, 1)], slots, fixedNow);
+  assert.deepEqual(selection?.keys, slots.slice(2, 4).map((slot) => slot.key));
+  assert.equal(selection?.differs, true);
+});
+
+test("flags recurring schedules and switchings after the last slot", () => {
+  const slots = slotsFrom("2026-11-29T18:00:00.000Z", 4);
+  const recurring = {
+    jobs: [{ id: 1, enable: true, timespec: "0 0 20 * * *", calls: [
+      { method: "Switch.Set", params: { id: 0, on: true, toggle_after: 1800 } },
+    ] }],
+    switchId: 0,
+    switchOn: false,
+    timerEnd: null,
+    error: null,
+  };
+  const selection = getScheduledSelection([recurring], slots, fixedNow);
+  assert.deepEqual(selection?.keys, slots.slice(0, 2).map((slot) => slot.key));
+  assert.equal(selection?.hasRecurring, true);
+  assert.equal(selection?.beyondSlots, true);
+});
+
+test("pre-selects nothing when a device can't be read or interpreted", () => {
+  const slots = slotsFrom("2026-11-29T18:00:00.000Z", 4);
+  const ok = deviceFor([slots[0]!.key]);
+  assert.equal(getScheduledSelection([ok, { ...ok, error: "timeout" }], slots, fixedNow), null);
+  const odd = { ...ok, jobs: [{ id: 1, enable: true, timespec: "0 0 20 * * *", calls: [{ method: "Script.Start", params: { id: 1 } }] }] };
+  assert.equal(getScheduledSelection([odd], slots, fixedNow), null);
 });

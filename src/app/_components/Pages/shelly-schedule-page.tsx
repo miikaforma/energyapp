@@ -57,6 +57,7 @@ import {
   groupSlotRuns,
   SLOT_DURATION_MS,
 } from "@energyapp/utils/scheduleDisplay";
+import { getScheduledSelection } from "@energyapp/utils/shellyScheduleView";
 import { calculateContractPrice, calculateSettingsPrice, findContractAt } from "@energyapp/utils/contractPrice";
 import { useSettingsStore } from "@energyapp/app/_stores/settings/settings";
 import { getCheapestScheduleWindow, getCheapestScheduleWithMinimumHourBlocks, getNextNightRange, hasCompleteNightPrices } from "@energyapp/utils/cheapestScheduleWindow";
@@ -138,6 +139,8 @@ export default function ShellySchedulePage() {
   const [storedDeviceIds, setStoredDeviceIds] = useState<string[]>([]);
   const [selectionOwner, setSelectionOwner] = useState<string | null>(null);
   const [selectedSlots, setSelectedSlots] = useState<string[]>([]);
+  // False until the user changes the selection: until then it follows the devices' current schedules.
+  const [slotsTouched, setSlotsTouched] = useState(false);
   const [turnOffImmediately, setTurnOffImmediately] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [meteringPointEan, setMeteringPointEan] = useState<string | undefined>();
@@ -246,6 +249,29 @@ export default function ShellySchedulePage() {
     slots: contractsPending || (nextNightOnly && !completeNight) ? [] : getCheapestScheduleWithMinimumHourBlocks(visibleSlots, hours),
   }));
   const selectedSlotSet = new Set(selectedSlots);
+  const scheduleQuery = api.shelly.getCurrentSchedules.useQuery(
+    { deviceIds: selectedDeviceIds },
+    { enabled: selectedDeviceIds.length > 0 && selectedDeviceIds.length <= 20, refetchOnWindowFocus: false },
+  );
+  const scheduleData =
+    scheduleQuery.data &&
+    scheduleQuery.data.length === selectedDeviceIds.length &&
+    scheduleQuery.data.every((device) => selectedDeviceIds.includes(device.deviceId))
+      ? scheduleQuery.data
+      : undefined;
+  // undefined: not known yet; null: the schedules couldn't be read or interpreted.
+  const scheduledSelection = useMemo(() => {
+    if (!scheduleData) return undefined;
+    const spans = schedulePriceSlots
+      .filter((slot) => slot.time.valueOf() > now)
+      .map((slot) => ({ key: slot.key, start: slot.time.valueOf(), end: slot.time.valueOf() + SLOT_DURATION_MS }));
+    if (spans.length === 0) return undefined;
+    return getScheduledSelection(scheduleData, spans, now);
+  }, [scheduleData, schedulePriceSlots, now]);
+  const visibleSlotKeys = new Set(visibleSlots.map((slot) => slot.key));
+  const hiddenScheduledCount = scheduledSelection
+    ? scheduledSelection.keys.filter((key) => !visibleSlotKeys.has(key)).length
+    : 0;
   const selectedIntervals = priceSlots.filter(
     (slot) => selectedSlotSet.has(slot.key) && slot.time.isAfter(currentTime),
   );
@@ -262,6 +288,11 @@ export default function ShellySchedulePage() {
     slots.every((slot) => selectedSlotSet.has(slot.key));
 
   useEffect(() => {
+    if (slotsTouched || scheduledSelection === undefined) return;
+    setSelectedSlots(scheduledSelection?.keys ?? []);
+  }, [scheduledSelection, slotsTouched]);
+
+  useEffect(() => {
     if (!userId || meteringPointOwner === userId) return;
     let saved: string | undefined;
     try {
@@ -275,7 +306,7 @@ export default function ShellySchedulePage() {
 
   const updateMeteringPoint = (ean: string) => {
     setMeteringPointEan(ean);
-    updateSlots([]);
+    resetSlots();
     if (userId) {
       try {
         localStorage.setItem(`shelly-schedule-metering-point:${userId}`, ean);
@@ -308,6 +339,7 @@ export default function ShellySchedulePage() {
 
   const updateDevices = (deviceIds: string[]) => {
     setStoredDeviceIds(deviceIds);
+    if (!slotsTouched) setSelectedSlots([]);
     setPageError(null);
     setApplyResult(null);
     previewMutation.reset();
@@ -322,6 +354,16 @@ export default function ShellySchedulePage() {
 
   const updateSlots = (slotKeys: string[]) => {
     setSelectedSlots(slotKeys);
+    setSlotsTouched(true);
+    setPageError(null);
+    setApplyResult(null);
+    previewMutation.reset();
+  };
+
+  // Back to following the devices' current schedules.
+  const resetSlots = () => {
+    setSelectedSlots(scheduledSelection?.keys ?? []);
+    setSlotsTouched(false);
     setPageError(null);
     setApplyResult(null);
     previewMutation.reset();
@@ -653,7 +695,7 @@ export default function ShellySchedulePage() {
                 checked={nextNightOnly}
                 onChange={(event) => {
                   setNextNightOnly(event.target.checked);
-                  updateSlots([]);
+                  resetSlots();
                 }}
               />
             }
@@ -690,6 +732,40 @@ export default function ShellySchedulePage() {
         {nextNightOnly && !completeNight && !priceQuery.isLoading && (
           <Alert severity="info" sx={{ mb: 2 }}>
             Kaikkia yön jäljellä olevia hintoja ei ole saatavilla. Halvimmat jaksot näytetään, kun hinnat ovat valmiit.
+          </Alert>
+        )}
+
+        {selectedDeviceIds.length > 0 && !scheduledSelection && scheduleQuery.isFetching && !slotsTouched && (
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+            Haetaan laitteiden nykyisiä aikatauluja…
+          </Typography>
+        )}
+        {scheduledSelection === null && !slotsTouched && (
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+            Nykyisiä aikatauluja ei voitu lukea tai tulkita, joten aikoja ei valittu valmiiksi.
+          </Typography>
+        )}
+        {scheduledSelection && scheduledSelection.keys.length > 0 && !slotsTouched && (
+          <Alert severity="info" sx={{ mb: 1 }}>
+            Valittuna laitteiden nykyiset aikataulut. Muuta valintaa ja korvaa, tai valitse alusta.
+            {hiddenScheduledCount > 0 &&
+              ` ${hiddenScheduledCount} valituista ajoista on yön 22–07 ulkopuolella, eikä niitä näytetä taulukossa.`}
+          </Alert>
+        )}
+        {scheduledSelection?.differs && (
+          <Alert severity="warning" sx={{ mb: 1 }}>
+            Laitteiden aikataulut eroavat. Valmiiksi valittuna ovat vain ajat, jolloin kaikki ovat päällä, ja korvaus tekee
+            kaikkien aikatauluista samat.
+          </Alert>
+        )}
+        {scheduledSelection?.hasRecurring && (
+          <Alert severity="warning" sx={{ mb: 1 }}>
+            Laitteella on toistuva aikataulu. Korvaus poistaa sen ja jättää vain valitut kerrat.
+          </Alert>
+        )}
+        {scheduledSelection?.beyondSlots && (
+          <Alert severity="warning" sx={{ mb: 1 }}>
+            Aikatauluissa on kytkentöjä julkaistujen hintojen jälkeen. Korvaus poistaa ne.
           </Alert>
         )}
 

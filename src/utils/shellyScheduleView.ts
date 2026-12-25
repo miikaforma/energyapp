@@ -216,3 +216,60 @@ export const getScheduleComparisonKey = (jobs: ScheduleJob[], switchId: number) 
   }
   return JSON.stringify(normalizedJobs.sort());
 };
+export type ScheduledSelectionDevice = {
+  jobs: ScheduleJob[];
+  switchId: number | null;
+  switchOn: boolean | null;
+  timerEnd: number | null;
+  error: string | null;
+};
+
+export type ScheduledSelection = {
+  /** Slots that every device is fully on for, in the order given. */
+  keys: string[];
+  /** The devices are on at different times; only the common slots are in keys. */
+  differs: boolean;
+  /** A schedule repeats (not a one-time dated schedule); replacing turns it into one-time ones. */
+  hasRecurring: boolean;
+  /** A device switches after the last slot; replacing removes those switchings. */
+  beyondSlots: boolean;
+};
+
+/**
+ * Works out which price slots the devices' current Shelly schedules keep on, so the
+ * schedule page can start from them. Returns null when a device's schedules can't be
+ * read or interpreted: then nothing is pre-selected.
+ */
+export const getScheduledSelection = (
+  devices: ScheduledSelectionDevice[],
+  slots: Array<{ key: string; start: number; end: number }>,
+  now: number,
+): ScheduledSelection | null => {
+  if (devices.length === 0 || slots.length === 0) return null;
+  const lastEnd = slots[slots.length - 1]!.end;
+  const horizon = new Date(Math.max(lastEnd, now) + 7 * 24 * 60 * 60 * 1000);
+
+  const perDevice: boolean[][] = [];
+  let hasRecurring = false;
+  let beyondSlots = false;
+  for (const device of devices) {
+    if (device.error !== null || device.switchId === null || device.switchOn === null) return null;
+    const view = getScheduleView(device.jobs, device.switchId, new Date(now), horizon);
+    if (view.unsupportedJobs.length > 0) return null;
+    if (device.jobs.some((job) => job.enable && describeDatedSchedule(job.timespec) === null)) {
+      hasRecurring = true;
+    }
+    if (view.events.some((event) => event.time >= lastEnd) || view.laterJobs.length > 0) {
+      beyondSlots = true;
+    }
+    const timerEnd = device.timerEnd === null ? null : roundTimerEndForDisplay(device.timerEnd);
+    perDevice.push(
+      getOnPriceIntervalCoverage(slots, device.switchOn, now, view.events, timerEnd)
+        .map((coverage) => coverage === "on"),
+    );
+  }
+
+  const keys = slots.filter((_slot, index) => perDevice.every((on) => on[index])).map((slot) => slot.key);
+  const differs = perDevice.some((on) => on.some((value, index) => value !== perDevice[0]![index]));
+  return { keys, differs, hasRecurring, beyondSlots };
+};

@@ -89,7 +89,7 @@ export const findRecipients = async (
     });
     const allowed = new Set(visible.map((row) => row.userId));
     userIds = userIds.filter((userId) => allowed.has(userId));
-  } else if (event.type === "DATAHUB_LOGIN_REQUIRED") {
+  } else if (event.type === "DATAHUB_LOGIN_REQUIRED" || event.type === "DATA_SOURCE_STALE") {
     // Only to those who are still instance admins (a Keycloak role, cached).
     const admins = await Promise.all(userIds.map(async (userId) => ((await getUserStatus(db, userId)).isInstanceAdmin ? userId : null)));
     userIds = admins.filter((userId): userId is string => userId !== null);

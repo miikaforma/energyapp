@@ -20,6 +20,7 @@ export type NotificationType =
   | "SHELLY_ONLINE"
   | "SPOT_PRICES_PUBLISHED"
   | "DATAHUB_LOGIN_REQUIRED"
+  | "DATA_SOURCE_STALE"
   | "RUUVI_ALERT_STARTED"
   | "RUUVI_ALERT_ENDED"
   | "RUUVI_OFFLINE"
@@ -54,6 +55,7 @@ export const DELIVERY: Record<NotificationType, { ttlSeconds: number; urgency: "
   SHELLY_ONLINE: { ttlSeconds: 3600, urgency: "high" },
   SPOT_PRICES_PUBLISHED: { ttlSeconds: 12 * 3600, urgency: "normal" },
   DATAHUB_LOGIN_REQUIRED: { ttlSeconds: 24 * 3600, urgency: "normal" },
+  DATA_SOURCE_STALE: { ttlSeconds: 12 * 3600, urgency: "normal" },
   RUUVI_ALERT_STARTED: { ttlSeconds: 6 * 3600, urgency: "high" },
   RUUVI_ALERT_ENDED: { ttlSeconds: 6 * 3600, urgency: "high" },
   RUUVI_OFFLINE: { ttlSeconds: 6 * 3600, urgency: "high" },
@@ -83,6 +85,13 @@ export const formatDuration = (ms: number) => {
   if (hours === 0) return `${rest} min`;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 };
+
+/** Like formatDuration, but whole days from two days on ("3 vrk"). */
+const outage = (ms: number) => (ms >= 48 * 3600_000 ? `${Math.floor(ms / (24 * 3600_000))} vrk` : formatDuration(ms));
+
+/** "klo 13:34" today, "20.12. klo 13:34" on an earlier day. */
+const when = (value: Date, now: Date) =>
+  dayjs(value).tz(TZ).isSame(dayjs(now).tz(TZ), "day") ? `klo ${clock(value)}` : `${dayjs(value).tz(TZ).format("D.M.")} klo ${clock(value)}`;
 
 const power = (watts: number) => (watts >= 1000 ? `${fi(watts / 1000, 1)} kW` : `${fi(watts, 0)} W`);
 const energy = (wattHours: number) => (wattHours >= 1000 ? `${fi(wattHours / 1000, 1)} kWh` : `${fi(wattHours, 0)} Wh`);
@@ -182,6 +191,42 @@ export const buildMessage = (event: EventFacts, targetName: string): PushMessage
             : `Tilin ${targetName} kirjautuminen on vanhentunut. `) +
           "Aja InitialLogin ja vaihda loggerin cookies.txt.",
         url: "/settings/admin",
+      };
+    }
+    case "DATA_SOURCE_STALE": {
+      const label = typeof d.label === "string" ? d.label : "Datalähde";
+      const logger = typeof d.logger === "string" ? d.logger : "loggeri";
+      const lastData = date(d.lastDataAt);
+      const since = date(d.since);
+      const prices = d.source === "SPOT_PRICES";
+      const url = "/settings/admin";
+      if (d.recovered === true) {
+        const backAt = date(d.backAt) ?? event.occurredAt;
+        const from = date(d.dataBefore) ?? since;
+        return {
+          ...base,
+          title: prices ? "Spot-hinnat päivittyvät taas" : `${label}-data palasi`,
+          body: from ? `Katko ${outage(backAt.getTime() - from.getTime())}.` : "Data päivittyy taas.",
+          url,
+        };
+      }
+      const lastPower = num(d.lastPower);
+      const producing = lastPower !== null && lastPower > 0 ? ` (tuotto ${power(lastPower)})` : "";
+      const latest = lastData
+        ? prices
+          ? `Uusin hinta ${when(lastData, event.occurredAt)}.`
+          : `Uusin data ${when(lastData, event.occurredAt)}${producing}.`
+        : prices
+          ? "Hintoja ei löydy."
+          : "Dataa ei löydy.";
+      const title = prices ? "Spot-hinnat puuttuvat" : `${label}-data ei päivity`;
+      return {
+        ...base,
+        title: d.reminder === true ? `Muistutus: ${title.charAt(0).toLowerCase()}${title.slice(1)}` : title,
+        body:
+          (d.reminder === true && since ? `Katko jatkunut ${outage(event.occurredAt.getTime() - since.getTime())}. ` : "") +
+          `${latest} Tarkista ${logger}.`,
+        url,
       };
     }
     case "RUUVI_ALERT_STARTED":

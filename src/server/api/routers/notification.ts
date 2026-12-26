@@ -11,7 +11,7 @@ import { env } from "@energyapp/env";
 
 const SHELLY_DEVICE_TYPES = ["SHELLY_RUN_STARTED", "SHELLY_RUN_ENDED", "SHELLY_OFFLINE", "SHELLY_ONLINE"] as const;
 const SHELLY_GROUP_TYPES = ["SHELLY_RUN_STARTED", "SHELLY_RUN_ENDED"] as const;
-const zodType = z.enum([...SHELLY_DEVICE_TYPES, "SPOT_PRICES_PUBLISHED", "DATAHUB_LOGIN_REQUIRED"]);
+const zodType = z.enum([...SHELLY_DEVICE_TYPES, "SPOT_PRICES_PUBLISHED", "DATAHUB_LOGIN_REQUIRED", "DATA_SOURCE_STALE"]);
 const zodTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Aika muodossa HH:MM");
 
 const userGroups = (ctx: { db: import("@energyapp/generated/client").PrismaClient }, userId: string) =>
@@ -59,6 +59,7 @@ export const notificationRouter = createTRPCRouter({
       spotPrices: on("SPOT_PRICES_PUBLISHED"),
       isInstanceAdmin: ctx.isInstanceAdmin,
       datahubLogin: ctx.isInstanceAdmin && on("DATAHUB_LOGIN_REQUIRED"),
+      dataSources: ctx.isInstanceAdmin && on("DATA_SOURCE_STALE"),
       devices: devices.map((device) => ({
         target: `device:${device.accessId}`,
         name: device.accessName ?? device.accessId,
@@ -82,9 +83,9 @@ export const notificationRouter = createTRPCRouter({
       const { type, target } = input;
       const bad = () => new TRPCError({ code: "BAD_REQUEST", message: "Tätä ilmoitusta ei voi valita tälle kohteelle" });
 
-      if (type === "SPOT_PRICES_PUBLISHED" || type === "DATAHUB_LOGIN_REQUIRED") {
+      if (type === "SPOT_PRICES_PUBLISHED" || type === "DATAHUB_LOGIN_REQUIRED" || type === "DATA_SOURCE_STALE") {
         if (target !== "") throw bad();
-        if (type === "DATAHUB_LOGIN_REQUIRED" && !ctx.isInstanceAdmin) throw new TRPCError({ code: "FORBIDDEN" });
+        if (type !== "SPOT_PRICES_PUBLISHED" && !ctx.isInstanceAdmin) throw new TRPCError({ code: "FORBIDDEN" });
       } else if (target.startsWith("device:")) {
         await assertSourceAccess(ctx.db, userId, target.slice("device:".length), "VIEW");
       } else if (target.startsWith("group:")) {

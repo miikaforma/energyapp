@@ -13,7 +13,7 @@ import { formatMetricValue, isLimitMetric, METRIC_LABELS, MUTED_FOREVER } from '
 // Asetukset → Ilmoitukset (#54): push on this browser, quiet hours, and which
 // events the user wants.
 
-type Type = 'SHELLY_RUN_STARTED' | 'SHELLY_RUN_ENDED' | 'SHELLY_OFFLINE' | 'SHELLY_ONLINE' | 'SPOT_PRICES_PUBLISHED' | 'DATAHUB_LOGIN_REQUIRED';
+type Type = 'SHELLY_RUN_STARTED' | 'SHELLY_RUN_ENDED' | 'SHELLY_OFFLINE' | 'SHELLY_ONLINE' | 'SPOT_PRICES_PUBLISHED' | 'DATAHUB_LOGIN_REQUIRED' | 'DATA_SOURCE_STALE';
 
 const typeLabels: Record<Type, string> = {
     SHELLY_RUN_STARTED: 'Kulutus alkoi',
@@ -22,6 +22,7 @@ const typeLabels: Record<Type, string> = {
     SHELLY_ONLINE: 'Yhteys palasi',
     SPOT_PRICES_PUBLISHED: 'Huomisen hinnat julkaistu',
     DATAHUB_LOGIN_REQUIRED: 'Datahub-tili vaatii kirjautumisen',
+    DATA_SOURCE_STALE: 'Datalähde lakkaa päivittymästä',
 };
 
 const errorMessage = (err: unknown, fallback: string) => (err instanceof TRPCClientError || err instanceof Error ? err.message : fallback);
@@ -291,6 +292,7 @@ export default function NotificationSettingsPage() {
             {data.isInstanceAdmin && (
                 <Section title="Ylläpito">
                     <Toggle type="DATAHUB_LOGIN_REQUIRED" target="" checked={data.datahubLogin} />
+                    <Toggle type="DATA_SOURCE_STALE" target="" checked={data.dataSources} />
                 </Section>
             )}
         </Box>

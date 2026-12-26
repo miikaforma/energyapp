@@ -102,3 +102,66 @@ describe("notification texts", () => {
     assert.equal(battery.body, "Paristo vähissä (2,41 V). Vaihda paristo.");
   });
 });
+
+test("data source pushes: stopped, reminder and back", () => {
+  const facts = (data: Record<string, unknown>, occurredAt: Date) => ({
+    type: "DATA_SOURCE_STALE" as const,
+    deviceId: null,
+    groupKey: null,
+    tag: "data-source-RUUVI",
+    data: { source: "RUUVI", label: "Ruuvi", logger: "RuuviIngestor", ...data },
+    occurredAt,
+  });
+  const at = new Date("2026-12-20T11:50:00Z"); // 13:50 in Helsinki
+  const stale = buildMessage(facts({ lastDataAt: "2026-12-20T11:34:00Z", since: at.toISOString(), reminder: false }, at), "");
+  assert.equal(stale.title, "Ruuvi-data ei päivity");
+  assert.equal(stale.body, "Uusin data klo 13:34. Tarkista RuuviIngestor.");
+  assert.equal(stale.url, "/settings/admin");
+
+  const later = new Date("2026-12-23T12:00:00Z");
+  const reminder = buildMessage(facts({ lastDataAt: "2026-12-20T11:34:00Z", since: at.toISOString(), reminder: true }, later), "");
+  assert.equal(reminder.title, "Muistutus: ruuvi-data ei päivity");
+  assert.equal(reminder.body, "Katko jatkunut 3 vrk. Uusin data 20.12. klo 13:34. Tarkista RuuviIngestor.");
+
+  const back = new Date("2026-12-20T14:54:00Z");
+  const recovered = buildMessage(
+    facts({ lastDataAt: "2026-12-20T14:53:00Z", since: at.toISOString(), recovered: true, backAt: back.toISOString() }, back),
+    "",
+  );
+  assert.equal(recovered.title, "Ruuvi-data palasi");
+  assert.equal(recovered.body, "Katko 3 h 4 min.");
+});
+
+test("spot price pushes name the missing prices", () => {
+  const at = new Date("2026-12-20T13:05:00Z"); // 15:05 in Helsinki
+  const message = buildMessage(
+    {
+      type: "DATA_SOURCE_STALE",
+      deviceId: null,
+      groupKey: null,
+      tag: "data-source-SPOT_PRICES",
+      data: { source: "SPOT_PRICES", label: "Spot-hinnat", logger: "DayAheadPrices", lastDataAt: "2026-12-20T21:45:00Z", reminder: false },
+      occurredAt: at,
+    },
+    "",
+  );
+  assert.equal(message.title, "Spot-hinnat puuttuvat");
+  assert.equal(message.body, "Uusin hinta klo 23:45. Tarkista DayAheadPrices.");
+});
+
+test("a solar push shows the production when the readings stopped", () => {
+  const at = new Date("2026-06-13T14:20:00Z");
+  const message = buildMessage(
+    {
+      type: "DATA_SOURCE_STALE",
+      deviceId: null,
+      groupKey: null,
+      tag: "data-source-SOLAR",
+      data: { source: "SOLAR", label: "Aurinkovoimala", logger: "SofarKTLXLogger", lastDataAt: "2026-06-13T14:03:00Z", lastPower: 560, reminder: false },
+      occurredAt: at,
+    },
+    "",
+  );
+  assert.equal(message.title, "Aurinkovoimala-data ei päivity");
+  assert.equal(message.body, "Uusin data klo 17:03 (tuotto 560 W). Tarkista SofarKTLXLogger.");
+});

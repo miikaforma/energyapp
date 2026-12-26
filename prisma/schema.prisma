@@ -1504,6 +1504,7 @@ enum notificationEventType {
   SHELLY_ONLINE
   SPOT_PRICES_PUBLISHED
   DATAHUB_LOGIN_REQUIRED
+  DATA_SOURCE_STALE
   RUUVI_ALERT_STARTED
   RUUVI_ALERT_ENDED
   RUUVI_OFFLINE
@@ -1630,4 +1631,13 @@ model shellyDeviceSettings {
   offlineDelaySeconds Int?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @default(now()) @updatedAt
+}
+
+/// The watched data sources' state (#60), written by the WS process's check.
+model dataSourceStatus {
+  source     String    @id
+  lastDataAt DateTime?
+  staleSince DateTime?
+  notifiedAt DateTime?
+  checkedAt  DateTime
 }

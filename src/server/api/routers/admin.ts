@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 
 import type { PrismaClient } from "@energyapp/generated/client";
 import { adminProcedure, createTRPCRouter } from "@energyapp/server/api/trpc";
+import { DATA_SOURCES } from "@energyapp/shared/dataSources";
 
 // Instance admin (ADR-0001): manages households, assigns Shelly devices and
 // links metering points to Datahub accounts, but sees no household data (only
@@ -81,6 +82,23 @@ export const adminRouter = createTRPCRouter({
       });
       return { success: true };
     }),
+
+  /** The watched data sources and their state, written by the WS process's check (#60). */
+  dataSources: adminProcedure.query(async ({ ctx }) => {
+    const rows = new Map((await ctx.db.dataSourceStatus.findMany()).map((row) => [row.source, row]));
+    return DATA_SOURCES.map((source) => {
+      const row = rows.get(source.key);
+      return {
+        key: source.key,
+        label: source.label,
+        logger: source.logger,
+        rule: source.rule,
+        lastDataAt: row?.lastDataAt ?? null,
+        staleSince: row?.staleSince ?? null,
+        checkedAt: row?.checkedAt ?? null,
+      };
+    });
+  }),
 
   /** Shellys that have published to the broker but have no data source yet. */
   unassignedShellys: adminProcedure.query(async ({ ctx }) => {

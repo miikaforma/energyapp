@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import { useAdminHouseholds, useHouseholdMe, useUnassignedShellys } from '@energyapp/app/_hooks/queries/household/useHouseholdQueries';
 import { useAdminCreateHousehold, useAdminSetOwner, useAssignShelly } from '@energyapp/app/_hooks/mutations/household/useHouseholdMutations';
 import DatahubAccountsAdminSection from '@energyapp/app/_components/Households/DatahubAccountsAdminSection';
+import DataSourcesAdminSection from '@energyapp/app/_components/Households/DataSourcesAdminSection';
 
 const sectionSx = { p: { xs: 1.5, sm: 2 }, borderRadius: 1 } as const;
 
@@ -83,9 +84,11 @@ export default function AdminPage() {
             <Box>
                 <Typography variant="h6" component="h1" sx={{ lineHeight: 1.2 }}>Ylläpito</Typography>
                 <Typography variant="caption" color="text.secondary">
-                    Kotitaloudet, uudet laitteet ja Datahub-tilit. Ylläpitäjänä et näe kotitalouksien tietoja, ellet ole jäsen.
+                    Datalähteet, kotitaloudet, uudet laitteet ja Datahub-tilit. Ylläpitäjänä et näe kotitalouksien tietoja, ellet ole jäsen.
                 </Typography>
             </Box>
+
+            <DataSourcesAdminSection />
 
             <Paper variant="outlined" sx={sectionSx}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>Uusi kotitalous</Typography>

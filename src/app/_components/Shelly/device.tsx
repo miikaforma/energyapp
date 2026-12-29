@@ -126,6 +126,16 @@ export default function ShellyDevice({ device }: { device: Device }) {
                     >
                         {device.serviceAccess.accessName}
                     </Typography>
+                    {device.rangeExtenderName && (
+                        <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                            Kantaman laajentimen kautta: {device.rangeExtenderName}
+                        </Typography>
+                    )}
+                    {device.behindAccessPoint && (
+                        <Typography sx={{ color: "warning.main", fontSize: 12 }}>
+                            Toisen Shellyn tukiaseman takana, ei välitettyä porttia
+                        </Typography>
+                    )}
                 </CardContent>
                 <Box sx={{ display: 'flex', alignItems: 'center', pl: '1rem', pb: 1 }}>
                     {getConsumptionValue()}

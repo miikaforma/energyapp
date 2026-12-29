@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isIP } from "node:net";
 
 import {
   createTRPCRouter,
@@ -23,6 +22,7 @@ import {
 import { env } from "@energyapp/env";
 import axios from "axios";
 import { parseCustomData } from "@energyapp/utils/dbHelpers";
+import { getShellyAddressInfo } from "@energyapp/utils/shellyAddress";
 import { type AccessLevel, assertAccess, findAccessibleSources } from "@energyapp/server/authz";
 import {
   buildShellyScheduleJobs,
@@ -248,33 +248,17 @@ const scheduleInputSchema = z.object({
   turnOffImmediately: z.boolean().optional(),
 });
 
-const isPrivateIPv4Address = (value: unknown): value is string => {
-  if (typeof value !== "string" || isIP(value) !== 4) return false;
-  const [first, second] = value.split(".").map(Number);
-  return (
-    first === 10 ||
-    (first === 172 && second !== undefined && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168)
-  );
-};
-
+/** host or host:port for Shelly RPC: the range extender address, else the private IPv4 address. */
 const getPrivateShellyIpAddress = (customData: unknown) => {
-  const ipAddress = parseCustomData(customData).ipAddress;
-  if (typeof ipAddress !== "string" || isIP(ipAddress) !== 4) {
-    throw new TRPCError({
-      code: "PRECONDITION_FAILED",
-      message: "A valid IPv4 address is not configured for this Shelly device.",
-    });
-  }
+  const info = getShellyAddressInfo(customData);
+  if (info.address) return info.address;
 
-  if (!isPrivateIPv4Address(ipAddress)) {
-    throw new TRPCError({
-      code: "PRECONDITION_FAILED",
-      message: "Shelly RPC is only allowed for private IPv4 addresses.",
-    });
-  }
-
-  return ipAddress;
+  throw new TRPCError({
+    code: "PRECONDITION_FAILED",
+    message: info.behindAccessPoint
+      ? "Laite on toisen Shellyn tukiaseman takana, eikä sille ole välitettyä porttia. Kytke kantaman laajennin päälle tukiasemana toimivasta Shellystä."
+      : "Laitteelle ei ole tallennettu yksityistä IPv4-osoitetta.",
+  });
 };
 
 const getShellyRpcErrorDetail = (value: unknown) => {
@@ -631,11 +615,15 @@ export const shellyRouter = createTRPCRouter({
       const latestByDeviceId = new Map(
         latestData.map((data) => [data.device_id, data]),
       );
+      const names = new Map(devices.map((device) => [device.accessId, device.serviceAccess.accessName ?? device.accessId]));
       const devicesWithLatestData = filteredDevices.map((device) => {
         const latest = latestByDeviceId.get(device.accessId);
+        const address = getShellyAddressInfo(device.serviceAccess.customData);
         return {
           ...device,
           latestData: latest ? latest : null,
+          rangeExtenderName: address.viaDeviceId ? (names.get(address.viaDeviceId) ?? address.viaDeviceId) : null,
+          behindAccessPoint: address.behindAccessPoint,
         };
       });
 
@@ -643,13 +631,17 @@ export const shellyRouter = createTRPCRouter({
     }),
   getScheduleDevices: protectedProcedure.query(async ({ ctx }) => {
     const devices = await getDevices(ctx, "CONTROL");
-    return devices.map((device) => ({
-      accessId: device.accessId,
-      accessName: device.serviceAccess.accessName ?? device.accessId,
-      hasIpAddress: isPrivateIPv4Address(
-        parseCustomData(device.serviceAccess.customData).ipAddress,
-      ),
-    }));
+    const names = new Map(devices.map((device) => [device.accessId, device.serviceAccess.accessName ?? device.accessId]));
+    return devices.map((device) => {
+      const address = getShellyAddressInfo(device.serviceAccess.customData);
+      return {
+        accessId: device.accessId,
+        accessName: device.serviceAccess.accessName ?? device.accessId,
+        hasIpAddress: address.address !== null,
+        behindAccessPoint: address.behindAccessPoint,
+        rangeExtenderName: address.viaDeviceId ? (names.get(address.viaDeviceId) ?? address.viaDeviceId) : null,
+      };
+    });
   }),
   getCurrentSchedules: protectedProcedure
     .input(z.object({ deviceIds: z.array(z.string()).min(1).max(20) }))

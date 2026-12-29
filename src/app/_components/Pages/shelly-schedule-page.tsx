@@ -489,7 +489,8 @@ export default function ShellySchedulePage() {
     { label: "Halvin yhtenäinen jakso", windows: cheapestWindows },
     { label: "Halvimmat tunnit yhdistelmänä", windows: cheapestMixedWindows },
   ];
-  const devicesWithoutIp = devices.filter((device) => !device.hasIpAddress);
+  const devicesWithoutIp = devices.filter((device) => !device.hasIpAddress && !device.behindAccessPoint);
+  const devicesBehindAccessPoint = devices.filter((device) => device.behindAccessPoint);
   const devicesLoading =
     sessionStatus === "loading" ||
     groupQuery.isLoading ||
@@ -613,6 +614,21 @@ export default function ShellySchedulePage() {
                 <WarningAmberIcon sx={{ fontSize: 14 }} />
                 Yksityinen IPv4-osoite puuttuu:{" "}
                 {devicesWithoutIp.map((device) => device.accessName).join(", ")}
+              </Typography>
+            )}
+            {devicesBehindAccessPoint.length > 0 && (
+              <Typography
+                variant="caption"
+                color="warning.main"
+                display="flex"
+                alignItems="center"
+                gap={0.5}
+                sx={{ mt: 1 }}
+              >
+                <WarningAmberIcon sx={{ fontSize: 14 }} />
+                Toisen Shellyn tukiaseman takana ilman välitettyä porttia:{" "}
+                {devicesBehindAccessPoint.map((device) => device.accessName).join(", ")}. Kytke kantaman
+                laajennin päälle tukiasemana toimivasta Shellystä.
               </Typography>
             )}
           </>

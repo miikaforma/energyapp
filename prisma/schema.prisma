@@ -93,6 +93,7 @@ model user {
   notificationSettings          notificationSettings?
   notificationEvents            notificationEvent[]
   ruuviAlertRules               ruuviAlertRule[]
+  shellyScheduleHidden          shellyScheduleHidden[]
 }
 
 model verification_token {
@@ -1640,4 +1641,15 @@ model dataSourceStatus {
   staleSince DateTime?
   notifiedAt DateTime?
   checkedAt  DateTime
+}
+
+/// Devices and groups a user has hidden on the Shelly timing page. itemType is DEVICE (itemKey = accessId) or GROUP (itemKey = groupKey).
+model shellyScheduleHidden {
+  userId    String
+  itemType  String
+  itemKey   String
+  createdAt DateTime @default(now())
+  user      user     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, itemType, itemKey])
 }

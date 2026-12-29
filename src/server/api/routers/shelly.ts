@@ -643,6 +643,35 @@ export const shellyRouter = createTRPCRouter({
       };
     });
   }),
+  getScheduleHidden: protectedProcedure.query(async ({ ctx }) => {
+    const rows = await ctx.db.shellyScheduleHidden.findMany({
+      where: { userId: ctx.session.user.id },
+      select: { itemType: true, itemKey: true },
+    });
+    return {
+      deviceIds: rows.filter((row) => row.itemType === "DEVICE").map((row) => row.itemKey),
+      groupKeys: rows.filter((row) => row.itemType === "GROUP").map((row) => row.itemKey),
+    };
+  }),
+  setScheduleHidden: protectedProcedure
+    .input(z.object({
+      itemType: z.enum(["DEVICE", "GROUP"]),
+      itemKey: z.string().min(1).max(200),
+      hidden: z.boolean(),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      const userId = ctx.session.user.id;
+      const id = { userId, itemType: input.itemType, itemKey: input.itemKey };
+      if (input.hidden) {
+        await ctx.db.shellyScheduleHidden.upsert({
+          where: { userId_itemType_itemKey: id },
+          create: id,
+          update: {},
+        });
+      } else {
+        await ctx.db.shellyScheduleHidden.deleteMany({ where: id });
+      }
+    }),
   getCurrentSchedules: protectedProcedure
     .input(z.object({ deviceIds: z.array(z.string()).min(1).max(20) }))
     .query(async ({ input, ctx }) => {

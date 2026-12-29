@@ -37,6 +37,9 @@ import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/Close";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
+import EditIcon from "@mui/icons-material/Edit";
 import { Tag } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import utc from "dayjs/plugin/utc";
@@ -176,6 +179,29 @@ export default function ShellySchedulePage() {
       )
     : [];
   const groupQuery = api.shelly.getGroups.useQuery();
+  const hiddenQuery = api.shelly.getScheduleHidden.useQuery();
+  const [editHidden, setEditHidden] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const setHiddenMutation = api.shelly.setScheduleHidden.useMutation({
+    onMutate: async ({ itemType, itemKey, hidden }) => {
+      await utils.shelly.getScheduleHidden.cancel();
+      const previous = utils.shelly.getScheduleHidden.getData();
+      const toggle = (keys: string[]) =>
+        hidden ? [...new Set([...keys, itemKey])] : keys.filter((key) => key !== itemKey);
+      utils.shelly.getScheduleHidden.setData(undefined, (data) => {
+        const current = data ?? { deviceIds: [], groupKeys: [] };
+        return itemType === "DEVICE"
+          ? { ...current, deviceIds: toggle(current.deviceIds) }
+          : { ...current, groupKeys: toggle(current.groupKeys) };
+      });
+      return { previous };
+    },
+    onError: (_error, _input, context) => {
+      utils.shelly.getScheduleHidden.setData(undefined, context?.previous);
+      toast.error("Piilotuksen tallennus epäonnistui.");
+    },
+    onSettled: () => void utils.shelly.getScheduleHidden.invalidate(),
+  });
   const priceQuery = api.spotPrice.get.useQuery(
     {
       timePeriod: TimePeriod.PT15M,
@@ -473,6 +499,27 @@ export default function ShellySchedulePage() {
   const devices = deviceQuery.data ?? [];
   const groups = groupQuery.data ?? [];
   const availableDeviceIds = new Set(devices.map((device) => device.accessId));
+  const hiddenDeviceIds = new Set(hiddenQuery.data?.deviceIds ?? []);
+  const hiddenGroupKeys = new Set(hiddenQuery.data?.groupKeys ?? []);
+  const groupDeviceIdsOf = (group: (typeof groups)[number]) =>
+    group.devices.map((device) => device.accessId).filter((deviceId) => availableDeviceIds.has(deviceId));
+  const isGroupSelected = (group: (typeof groups)[number]) => {
+    const ids = groupDeviceIdsOf(group);
+    return ids.length > 0 && ids.every((deviceId) => selectedDeviceIds.includes(deviceId));
+  };
+  // Hidden items stay visible while selected, so the page always shows what will be timed.
+  const listAll = editHidden || showHidden;
+  const visibleGroups = groups.filter(
+    (group) => listAll || !hiddenGroupKeys.has(group.groupKey) || isGroupSelected(group),
+  );
+  const visibleDevices = devices.filter(
+    (device) => listAll || !hiddenDeviceIds.has(device.accessId) || selectedDeviceIds.includes(device.accessId),
+  );
+  const hiddenCount =
+    groups.filter((group) => hiddenGroupKeys.has(group.groupKey)).length +
+    devices.filter((device) => hiddenDeviceIds.has(device.accessId)).length;
+  const toggleHidden = (itemType: "DEVICE" | "GROUP", itemKey: string, hidden: boolean) =>
+    setHiddenMutation.mutate({ itemType, itemKey, hidden });
 
   useEffect(() => {
     const timerId = setInterval(() => setNow(Date.now()), 30_000);
@@ -489,8 +536,8 @@ export default function ShellySchedulePage() {
     { label: "Halvin yhtenäinen jakso", windows: cheapestWindows },
     { label: "Halvimmat tunnit yhdistelmänä", windows: cheapestMixedWindows },
   ];
-  const devicesWithoutIp = devices.filter((device) => !device.hasIpAddress && !device.behindAccessPoint);
-  const devicesBehindAccessPoint = devices.filter((device) => device.behindAccessPoint);
+  const devicesWithoutIp = visibleDevices.filter((device) => !device.hasIpAddress && !device.behindAccessPoint);
+  const devicesBehindAccessPoint = visibleDevices.filter((device) => device.behindAccessPoint);
   const devicesLoading =
     sessionStatus === "loading" ||
     groupQuery.isLoading ||
@@ -531,9 +578,20 @@ export default function ShellySchedulePage() {
       )}
 
       <Paper variant="outlined" sx={sectionSx}>
-        <Typography variant="subtitle1" sx={sectionTitleSx}>
-          1. Valitse laitteet
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1.5 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+            1. Valitse laitteet
+          </Typography>
+          {devices.length > 0 && (
+            <Button
+              size="small"
+              startIcon={editHidden ? <CheckIcon /> : <EditIcon />}
+              onClick={() => setEditHidden((value) => !value)}
+            >
+              {editHidden ? "Valmis" : "Muokkaa"}
+            </Button>
+          )}
+        </Box>
         {devicesLoading ? (
           <Typography color="text.secondary">
             Ladataan Shelly-laitteita...
@@ -542,24 +600,38 @@ export default function ShellySchedulePage() {
           <Alert severity="info">Shelly-laitteita ei löytynyt.</Alert>
         ) : (
           <>
-            {groups.length > 0 && (
+            {editHidden && (
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                Valitse, mitkä ryhmät ja laitteet näytetään. Piilotetut saa esiin myös myöhemmin.
+              </Typography>
+            )}
+            {visibleGroups.length > 0 && (
               <>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
                   Ryhmät
                 </Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1.5 }}>
-                  {groups.map((group) => {
-                    const groupDeviceIds = group.devices
-                      .map((device) => device.accessId)
-                      .filter((deviceId) => availableDeviceIds.has(deviceId));
-                    const isSelected =
-                      groupDeviceIds.length > 0 &&
-                      groupDeviceIds.every((deviceId) =>
-                        selectedDeviceIds.includes(deviceId),
+                  {visibleGroups.map((group) => {
+                    const groupDeviceIds = groupDeviceIdsOf(group);
+                    const isHidden = hiddenGroupKeys.has(group.groupKey);
+                    if (editHidden) {
+                      return (
+                        <Chip
+                          sx={{ borderRadius: 1, opacity: isHidden ? 0.55 : 1 }}
+                          key={group.groupKey}
+                          label={group.name}
+                          clickable
+                          variant="outlined"
+                          icon={isHidden ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                          onClick={() => toggleHidden("GROUP", group.groupKey, !isHidden)}
+                          aria-pressed={!isHidden}
+                        />
                       );
+                    }
+                    const isSelected = isGroupSelected(group);
                     return (
                       <Chip
-                        sx={{ borderRadius: 1 }}
+                        sx={{ borderRadius: 1, opacity: isHidden && !isSelected ? 0.6 : 1 }}
                         key={group.groupKey}
                         label={group.name}
                         clickable
@@ -573,35 +645,66 @@ export default function ShellySchedulePage() {
                     );
                   })}
                 </Box>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
-                  Laitteet
-                </Typography>
               </>
             )}
-            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-              {devices.map((device) => {
-                const isSelected = selectedDeviceIds.includes(device.accessId);
-                return (
-                  <Chip
-                    sx={{ borderRadius: 1 }}
-                    key={device.accessId}
-                    label={device.accessName}
-                    clickable
-                    color={isSelected ? "primary" : "default"}
-                    variant={isSelected ? "filled" : "outlined"}
-                    icon={
-                      isSelected ? (
-                        <CheckIcon />
-                      ) : !device.hasIpAddress ? (
-                        <WarningAmberIcon color="warning" />
-                      ) : undefined
+            {visibleDevices.length > 0 && (
+              <>
+                {visibleGroups.length > 0 && (
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                    Laitteet
+                  </Typography>
+                )}
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+                  {visibleDevices.map((device) => {
+                    const isHidden = hiddenDeviceIds.has(device.accessId);
+                    if (editHidden) {
+                      return (
+                        <Chip
+                          sx={{ borderRadius: 1, opacity: isHidden ? 0.55 : 1 }}
+                          key={device.accessId}
+                          label={device.accessName}
+                          clickable
+                          variant="outlined"
+                          icon={isHidden ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                          onClick={() => toggleHidden("DEVICE", device.accessId, !isHidden)}
+                          aria-pressed={!isHidden}
+                        />
+                      );
                     }
-                    onClick={() => toggleDevice(device.accessId, !isSelected)}
-                    aria-pressed={isSelected}
-                  />
-                );
-              })}
-            </Box>
+                    const isSelected = selectedDeviceIds.includes(device.accessId);
+                    return (
+                      <Chip
+                        sx={{ borderRadius: 1, opacity: isHidden && !isSelected ? 0.6 : 1 }}
+                        key={device.accessId}
+                        label={device.accessName}
+                        clickable
+                        color={isSelected ? "primary" : "default"}
+                        variant={isSelected ? "filled" : "outlined"}
+                        icon={
+                          isSelected ? (
+                            <CheckIcon />
+                          ) : !device.hasIpAddress ? (
+                            <WarningAmberIcon color="warning" />
+                          ) : undefined
+                        }
+                        onClick={() => toggleDevice(device.accessId, !isSelected)}
+                        aria-pressed={isSelected}
+                      />
+                    );
+                  })}
+                </Box>
+              </>
+            )}
+            {!editHidden && visibleGroups.length === 0 && visibleDevices.length === 0 && (
+              <Typography variant="body2" color="text.secondary">
+                Kaikki laitteet on piilotettu.
+              </Typography>
+            )}
+            {!editHidden && hiddenCount > 0 && (
+              <Button size="small" sx={{ mt: 1, px: 0.5 }} onClick={() => setShowHidden((value) => !value)}>
+                {showHidden ? "Piilota piilotetut" : `${hiddenCount} piilotettua – näytä`}
+              </Button>
+            )}
             {devicesWithoutIp.length > 0 && (
               <Typography
                 variant="caption"
